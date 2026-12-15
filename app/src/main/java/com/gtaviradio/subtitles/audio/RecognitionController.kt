@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 enum class EngineState(val label: String) {
     LOADING("加载索引中"),
@@ -45,7 +48,16 @@ data class SubtitleUiState(
     val hardwareSummaryBadge: String = ""
 )
 
-class RecognitionController(context: Context) {
+interface CaptureStreamInput {
+    fun runCaptureLoop(listener: CaptureStreamListener)
+    fun stop()
+}
+
+class RecognitionController(
+    context: Context,
+    private val captureInput: CaptureStreamInput? = null,
+    private val broadcastCoastSeconds: Double = 12.0
+) {
     private val engine = NativeEngine()
     private val captureManager = AudioCaptureManager(context.applicationContext)
     private val _uiState = MutableStateFlow(SubtitleUiState())
@@ -57,7 +69,7 @@ class RecognitionController(context: Context) {
 
     @Volatile private var indexHandles: LongArray = LongArray(0)
     @Volatile private var libRoles: IntArray = IntArray(0)
-    @Volatile private var sessionHandle: Long = 0L
+    private var sessionHandle: Long = 0L
     @Volatile private var activeSampleRate: Int = 0
     @Volatile private var activeChannels: Int = 0
     @Volatile private var subtitleRepos: List<SubtitleRepository> = emptyList()
@@ -70,7 +82,8 @@ class RecognitionController(context: Context) {
     @Volatile private var currentSettings = SubtitleSettings()
     @Volatile private var activeTierBadge: String = ""
 
-    private val sessionLock = Any()
+    // PCM and recognition can run together, but a session must outlive every JNI call using it.
+    private val sessionLock = ReentrantReadWriteLock(true)
 
     // Shared lock state between worker and display tick (60ms interpolation)
     private val stateLock = Any()
@@ -184,21 +197,24 @@ class RecognitionController(context: Context) {
     fun updateSettings(settings: SubtitleSettings) {
         currentSettings = settings
         captureManager.setPolicy(settings.micPolicy)
-        val sess = sessionHandle
-        if (sess != 0L) {
-            engine.nativeConfigure(
-                sess,
-                settings.silenceDb.toDouble(),
-                9,
-                1.55,
-                settings.micGain.toDouble()
-            )
-            engine.nativeConfigureAdvanced(
-                sess,
-                settings.sensitivityLevel.code,
-                settings.micPolicy.code
-            )
-            engine.nativeSetPoliceEnabled(sess, settings.enablePolice)
+        sessionLock.write {
+            val sess = sessionHandle
+            if (sess != 0L) {
+                engine.nativeConfigure(
+                    sess,
+                    settings.silenceDb.toDouble(),
+                    9,
+                    1.55,
+                    settings.micGain.toDouble(),
+                    broadcastCoastSeconds
+                )
+                engine.nativeConfigureAdvanced(
+                    sess,
+                    settings.sensitivityLevel.code,
+                    settings.micPolicy.code
+                )
+                engine.nativeSetPoliceEnabled(sess, settings.enablePolice)
+            }
         }
     }
 
@@ -210,6 +226,7 @@ class RecognitionController(context: Context) {
         captureManager.onForegroundResumed()
     }
 
+    @Synchronized
     fun start() {
         if (running.get() || (indexHandles.isEmpty() && policePack == null)) return
 
@@ -225,23 +242,27 @@ class RecognitionController(context: Context) {
 
         captureThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            captureManager.runCaptureLoop(object : CaptureStreamListener {
+            val listener = object : CaptureStreamListener {
                 override fun onStreamStarted(tier: CaptureTier) {
                     activeTierBadge = "${tier.sampleRate / 1000}k·${tier.channels}ch"
                     ensureNativeSessionForStream(tier.sampleRate, tier.channels)
                 }
 
                 override fun onPcm16Frames(samples: ShortArray, frames: Int) {
-                    val s = sessionHandle
-                    if (s != 0L && frames > 0) {
-                        engine.nativePushInterleavedPcm16(s, samples, frames)
+                    sessionLock.read {
+                        val s = sessionHandle
+                        if (running.get() && s != 0L && frames > 0) {
+                            engine.nativePushInterleavedPcm16(s, samples, frames)
+                        }
                     }
                 }
 
                 override fun onFloatFrames(samples: FloatArray, frames: Int) {
-                    val s = sessionHandle
-                    if (s != 0L && frames > 0) {
-                        engine.nativePushInterleavedFloat(s, samples, frames)
+                    sessionLock.read {
+                        val s = sessionHandle
+                        if (running.get() && s != 0L && frames > 0) {
+                            engine.nativePushInterleavedFloat(s, samples, frames)
+                        }
                     }
                 }
 
@@ -251,7 +272,12 @@ class RecognitionController(context: Context) {
                         statusMessage = message
                     )
                 }
-            })
+            }
+            if (captureInput != null) {
+                captureInput.runCaptureLoop(listener)
+            } else {
+                captureManager.runCaptureLoop(listener)
+            }
         }, "AudioCapture").apply { start() }
 
         workerThread = Thread({
@@ -263,10 +289,14 @@ class RecognitionController(context: Context) {
             while (running.get()) {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs >= nextStepMs) {
-                    val sess = sessionHandle
-                    if (sess != 0L) {
-                        val nowSec = nowMs / 1000.0
+                    val nowSec = nowMs / 1000.0
+                    val report = sessionLock.read {
+                        val sess = sessionHandle
+                        if (!running.get() || sess == 0L) return@read null
                         engine.nativeStep(sess, nowSec, stepOut)
+                        if (++debugTick % 2 == 0) engine.nativeDrainDebugReport(sess) else ""
+                    }
+                    if (report != null) {
                         val st = when (stepOut[0].toInt()) {
                             1 -> EngineState.SWITCHING
                             2 -> EngineState.LOCKED
@@ -310,8 +340,7 @@ class RecognitionController(context: Context) {
                             }
                         }
 
-                        if (++debugTick % 2 == 0) {
-                            val report = engine.nativeDrainDebugReport(sess)
+                        if (debugTick % 2 == 0) {
                             publishDebugTelemetry(report)
                         }
                     }
@@ -346,7 +375,8 @@ class RecognitionController(context: Context) {
     }
 
     private fun ensureNativeSessionForStream(sampleRate: Int, channels: Int) {
-        synchronized(sessionLock) {
+        sessionLock.write {
+            if (!running.get()) return
             if (sessionHandle != 0L && activeSampleRate == sampleRate && activeChannels == channels) {
                 return
             }
@@ -365,7 +395,7 @@ class RecognitionController(context: Context) {
                 return
             }
             val s = currentSettings
-            engine.nativeConfigure(sess, s.silenceDb.toDouble(), 9, 1.55, s.micGain.toDouble())
+            engine.nativeConfigure(sess, s.silenceDb.toDouble(), 9, 1.55, s.micGain.toDouble(), broadcastCoastSeconds)
             engine.nativeConfigureAdvanced(sess, s.sensitivityLevel.code, s.micPolicy.code)
 
             val convPath = npcConversationsPath
@@ -564,16 +594,24 @@ class RecognitionController(context: Context) {
         }
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
         captureManager.stop()
+        captureInput?.stop()
         captureThread?.interrupt()
         workerThread?.interrupt()
-        runCatching { captureThread?.join(900) }
-        runCatching { workerThread?.join(800) }
+        if (captureInput != null) {
+            // HDMI shutdown runs on Dispatchers.IO. Finish both workers before closing the packs.
+            captureThread?.join()
+            workerThread?.join()
+        } else {
+            runCatching { captureThread?.join(900) }
+            runCatching { workerThread?.join(800) }
+        }
         captureThread = null
         workerThread = null
-        synchronized(sessionLock) {
+        sessionLock.write {
             val sess = sessionHandle
             sessionHandle = 0L
             activeSampleRate = 0
@@ -585,11 +623,10 @@ class RecognitionController(context: Context) {
         _uiState.value = _uiState.value.copy(isRunning = false)
     }
 
+    @Synchronized
     fun release() {
         stop()
-        synchronized(this) {
-            closeResources()
-        }
+        closeResources()
     }
 
     private fun closeResources() {
