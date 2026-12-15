@@ -194,6 +194,7 @@ fun SubtitleScreen(
                         cue = cue,
                         isActive = isActive,
                         distance = distance,
+                        packId = uiState.packId,
                         settings = settings
                     )
                 }
@@ -258,10 +259,23 @@ fun SubtitleScreen(
 }
 
 @Composable
+private fun resolvePackColor(packId: String, settings: SubtitleSettings): Color {
+    if (!settings.enableTypeColors) return Color(settings.textColorArgb)
+    return when (packId) {
+        "radio" -> Color(0xFFFFFFFF)  // 纯白：电台播客
+        "music" -> Color(0xFFFFE082)  // 暖金黄：音乐歌词
+        "npc" -> Color(0xFF80F2C2)    // 薄荷绿：NPC 对话
+        "police" -> Color(0xFF60D5FF) // 警蓝：警用电台
+        else -> Color(settings.textColorArgb)
+    }
+}
+
+@Composable
 private fun LyricCueItem(
     cue: SubtitleCue,
     isActive: Boolean,
     distance: Int,
+    packId: String,
     settings: SubtitleSettings
 ) {
     val showZh = settings.languageMode == LanguageMode.BILINGUAL || settings.languageMode == LanguageMode.ZH_ONLY
@@ -278,7 +292,14 @@ private fun LyricCueItem(
     }
     val animAlpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(220), label = "cueAlpha")
     val scale = if (isActive) 1.08f else 0.78f
-    val baseColor = Color(settings.textColorArgb)
+    val baseColor = resolvePackColor(packId, settings)
+    val speakerColor = when {
+        !settings.enableTypeColors -> Color(0xFFFF85B3)
+        packId == "police" -> Color(0xFF38BDF8)
+        packId == "npc" -> Color(0xFF4ADE80)
+        packId == "music" -> Color(0xFFFBBF24)
+        else -> Color(0xFFFF85B3)
+    }
     val shadow = if (isActive && settings.strokeEnabled) {
         Shadow(color = Color.Black, offset = Offset(2f, 2f), blurRadius = 6f)
     } else null
@@ -295,7 +316,7 @@ private fun LyricCueItem(
         if (isActive && cue.speaker.isNotBlank()) {
             Text(
                 text = cue.speaker,
-                color = Color(0xFFFF85B3),
+                color = speakerColor,
                 fontSize = (settings.fontSizeSp * 0.58f).sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center

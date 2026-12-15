@@ -12,8 +12,8 @@ android {
         applicationId = "com.gtaviradio.subtitles"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
 
         externalNativeBuild {
             cmake {
@@ -78,6 +78,9 @@ android {
         }
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

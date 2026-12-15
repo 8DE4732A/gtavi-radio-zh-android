@@ -96,7 +96,8 @@ fun SettingsSheet(
             Spacer(Modifier.height(14.dp))
 
             OutlinedButton(onClick = onOpenLanOutput) {
-                Text(if (settings.lanSubtitleAddress == null) "局域网字幕输出" else "局域网字幕输出（已开启）")
+                val lanActive = settings.lanWebServerEnabled || settings.lanSubtitleAddress != null
+                Text(if (!lanActive) "局域网字幕输出（网页 / 电视）" else "局域网字幕输出（已开启）")
             }
             Spacer(Modifier.height(12.dp))
 
@@ -122,26 +123,44 @@ fun SettingsSheet(
                 onChange = { v -> onUpdate { it.copy(fontSizeSp = v) } }
             )
 
-            // Text color
-            SectionLabel("文字颜色")
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PRESET_COLORS.forEach { argb ->
-                    val selected = settings.textColorArgb == argb
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(
-                                width = if (selected) 3.dp else 1.dp,
-                                color = if (selected) Color(0xFFFF4D8D) else Color.White.copy(alpha = 0.3f),
-                                shape = CircleShape
-                            )
-                            .clickable { onUpdate { it.copy(textColorArgb = argb) } }
-                    )
+            // Type-based color coding
+            ToggleRow(
+                label = "按类型区分字幕颜色",
+                checked = settings.enableTypeColors,
+                onCheckedChange = { c -> onUpdate { it.copy(enableTypeColors = c) } }
+            )
+            if (settings.enableTypeColors) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ColorLegendBadge(color = Color(0xFFFFFFFF), label = "电台")
+                    ColorLegendBadge(color = Color(0xFFFFE082), label = "音乐")
+                    ColorLegendBadge(color = Color(0xFF80F2C2), label = "NPC")
+                    ColorLegendBadge(color = Color(0xFF60D5FF), label = "警用")
                 }
+            } else {
+                SectionLabel("手动统一文字颜色")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PRESET_COLORS.forEach { argb ->
+                        val selected = settings.textColorArgb == argb
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) Color(0xFFFF4D8D) else Color.White.copy(alpha = 0.3f),
+                                    shape = CircleShape
+                                )
+                                .clickable { onUpdate { it.copy(textColorArgb = argb) } }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
 
             // Background opacity
             SliderRow(
@@ -177,6 +196,15 @@ fun SettingsSheet(
                 value = settings.syncOffsetMs.toFloat(),
                 range = -2000f..2000f,
                 onChange = { v -> onUpdate { it.copy(syncOffsetMs = (v / 50f).roundToInt() * 50) } }
+            )
+
+            // Police minimum dwell time
+            SliderRow(
+                label = "警用字幕最短停留时长",
+                valueText = if (settings.policeMinHoldSec <= 0.1f) "关闭" else "${String.format("%.1f", settings.policeMinHoldSec)} 秒",
+                value = settings.policeMinHoldSec,
+                range = 0f..8f,
+                onChange = { v -> onUpdate { it.copy(policeMinHoldSec = (v * 2f).roundToInt() / 2f) } }
             )
 
             // Sensitivity & Multi-mic Policy
@@ -385,6 +413,20 @@ private fun SliderRow(
             onValueChange = onChange,
             valueRange = range
         )
+    }
+}
+
+@Composable
+private fun ColorLegendBadge(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 

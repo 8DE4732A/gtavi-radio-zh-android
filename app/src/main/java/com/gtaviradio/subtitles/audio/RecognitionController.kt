@@ -43,6 +43,7 @@ data class SubtitleUiState(
     val votes: Int = 0,
     val confidence: Float = 0f,
     val packName: String = "",
+    val packId: String = "",
     val isRunning: Boolean = false,
     val activeDomainTag: String = "",
     val hardwareSummaryBadge: String = ""
@@ -114,6 +115,9 @@ class RecognitionController(
     private var monotonicLib = -1
     private var monotonicTrack = -1
     private var monotonicPos = 0.0
+    private var heldPoliceState: SubtitleUiState? = null
+    private var heldPoliceUntilMs: Long = 0L
+    private var heldPoliceKey: String = ""
 
     fun loadPacks(packs: List<ResourcePackInfo>) {
         val sig = packs.joinToString(",") { "${it.id}:${it.edition}:${it.conversationsFile != null}" }
@@ -124,6 +128,9 @@ class RecognitionController(
             stop()
             loadedSignature = sig
             closeResources()
+            heldPoliceState = null
+            heldPoliceUntilMs = 0L
+            heldPoliceKey = ""
             if (packs.isEmpty()) {
                 _uiState.value = _uiState.value.copy(
                     engineState = EngineState.ERROR,
@@ -141,6 +148,7 @@ class RecognitionController(
             val regularHandles = ArrayList<Long>(packs.size)
             val regularRoles = ArrayList<Int>(packs.size)
             val repos = ArrayList<SubtitleRepository>(packs.size)
+            val validPacks = ArrayList<ResourcePackInfo>(packs.size)
             var foundPolice: ResourcePackInfo? = null
             var foundPoliceIdx = -1
             var foundPoliceDurs: DoubleArray? = null
@@ -148,14 +156,30 @@ class RecognitionController(
 
             for (i in packs.indices) {
                 val pack = packs[i]
-                val repo = SubtitleRepository(pack.subtitlesDbFile)
-                val durations = repo.loadAllTrackDurations()
+                val repoResult = runCatching { SubtitleRepository(pack.subtitlesDbFile) }
+                val repo = repoResult.getOrNull()
+                if (repo == null) {
+                    val err = repoResult.exceptionOrNull()?.message ?: "unknown error"
+                    Log.e("GameSub", "Failed opening pack[${pack.id}] db: $err")
+                    DebugDiagnostics.log(DebugLogLevel.ERROR, "GameSub", "打开 ${pack.name} 字幕库失败，已跳过: $err")
+                    continue
+                }
+                val dursResult = runCatching { repo.loadAllTrackDurations() }
+                val durations = dursResult.getOrNull()
+                if (durations == null) {
+                    val err = dursResult.exceptionOrNull()?.message ?: "unknown error"
+                    Log.e("GameSub", "Failed reading durations for pack[${pack.id}]: $err")
+                    DebugDiagnostics.log(DebugLogLevel.ERROR, "GameSub", "读取 ${pack.name} 时长表失败，已跳过: $err")
+                    repo.close()
+                    continue
+                }
                 if (pack.id == "police") {
                     foundPolice = pack
-                    foundPoliceIdx = i
+                    foundPoliceIdx = validPacks.size
                     foundPoliceDurs = durations
                     repos.add(repo)
-                    Log.i("GameSub", "Prepared external police pack[$i]: ${pack.tracks} tracks")
+                    validPacks.add(pack)
+                    Log.i("GameSub", "Prepared external police pack[$foundPoliceIdx]: ${pack.tracks} tracks")
                     continue
                 }
                 val idx = engine.nativeOpenIndex(pack.fpIndexFile.absolutePath)
@@ -173,10 +197,11 @@ class RecognitionController(
                 regularHandles.add(idx)
                 regularRoles.add(if (pack.id == "npc") 1 else 0)
                 repos.add(repo)
+                validPacks.add(pack)
                 if (pack.id == "npc") {
                     foundConvPath = pack.conversationsFile?.absolutePath
                 }
-                Log.i("GameSub", "Loaded pack[$i]: ${pack.id} (${pack.tracks} tracks)")
+                Log.i("GameSub", "Loaded pack[${validPacks.size - 1}]: ${pack.id} (${pack.tracks} tracks)")
             }
             subtitleRepos = repos
             indexHandles = regularHandles.toLongArray()
@@ -185,7 +210,7 @@ class RecognitionController(
             policeLibIndex = foundPoliceIdx
             policeDurations = foundPoliceDurs
             npcConversationsPath = foundConvPath
-            loadedPacks = packs
+            loadedPacks = validPacks
             _uiState.value = _uiState.value.copy(
                 engineState = EngineState.SEARCHING,
                 statusMessage = "监听中",
@@ -521,8 +546,11 @@ class RecognitionController(
         val repo = repos.getOrNull(libIdx)
         val settings = currentSettings
         val packNames = loadedPacks.joinToString(" + ") { it.name }
+        val currentPackId = loadedPacks.getOrNull(libIdx)?.id ?: ""
+        val nowMs = SystemClock.elapsedRealtime()
+
         if (st == EngineState.LOCKED && trackN > 0 && repo != null) {
-            val nowSec = SystemClock.elapsedRealtime() / 1000.0
+            val nowSec = nowMs / 1000.0
             var interpPos = posSec + (nowSec - stampSec) + (settings.syncOffsetMs / 1000.0)
             if (libIdx == monotonicLib && trackN == monotonicTrack) {
                 if (interpPos < monotonicPos && (monotonicPos - interpPos) < 1.5) {
@@ -539,6 +567,7 @@ class RecognitionController(
             val cues = repo.getTrackCues(trackN)
             val activeIdx = repo.findActiveCueIndex(cues, interpPos)
             val cue = if (activeIdx >= 0 && interpPos < cues[activeIdx].endSec) cues[activeIdx] else null
+            val hasText = cue != null && (cue.zhText.isNotBlank() || cue.srcText.isNotBlank())
             val station = when {
                 track == null -> ""
                 track.stationZh.isNotEmpty() && track.stationEn.isNotEmpty() ->
@@ -548,7 +577,7 @@ class RecognitionController(
                 else -> track.title
             }
             val domainTag = if (domain == 1) "前景" else ""
-            _uiState.value = SubtitleUiState(
+            val liveState = SubtitleUiState(
                 engineState = st,
                 statusMessage = station.ifEmpty { "已锁定" },
                 stationName = station,
@@ -565,11 +594,50 @@ class RecognitionController(
                 votes = votes,
                 confidence = conf,
                 packName = packNames,
+                packId = currentPackId,
                 isRunning = true,
                 activeDomainTag = domainTag,
                 hardwareSummaryBadge = hwBadge
             )
+
+            if (currentPackId == "police" && hasText && settings.policeMinHoldSec > 0f) {
+                val key = "${trackN}_${activeIdx}_${cue!!.zhText}_${cue.srcText}"
+                if (key != heldPoliceKey || nowMs >= heldPoliceUntilMs) {
+                    heldPoliceKey = key
+                    heldPoliceUntilMs = nowMs + (settings.policeMinHoldSec * 1000L).toLong()
+                }
+                heldPoliceState = liveState
+                _uiState.value = liveState
+            } else if (domain == 1 && hasText) {
+                // Another foreground speech line (e.g. NPC or different police clip) overrides hold immediately
+                heldPoliceState = null
+                heldPoliceUntilMs = 0L
+                heldPoliceKey = ""
+                _uiState.value = liveState
+            } else if (settings.policeMinHoldSec > 0f && heldPoliceState != null && nowMs < heldPoliceUntilMs) {
+                // Keep showing the held police subtitle briefly while coasting/transitioning
+                _uiState.value = heldPoliceState!!.copy(
+                    levelDb = levelDb,
+                    matchMs = matchMs,
+                    hardwareSummaryBadge = hwBadge,
+                    isRunning = true
+                )
+            } else {
+                heldPoliceState = null
+                heldPoliceUntilMs = 0L
+                _uiState.value = liveState
+            }
+        } else if (settings.policeMinHoldSec > 0f && heldPoliceState != null && nowMs < heldPoliceUntilMs) {
+            _uiState.value = heldPoliceState!!.copy(
+                levelDb = levelDb,
+                matchMs = matchMs,
+                hardwareSummaryBadge = hwBadge,
+                isRunning = true
+            )
         } else {
+            heldPoliceState = null
+            heldPoliceUntilMs = 0L
+            heldPoliceKey = ""
             _uiState.value = SubtitleUiState(
                 engineState = st,
                 statusMessage = st.label,
@@ -587,6 +655,7 @@ class RecognitionController(
                 votes = votes,
                 confidence = conf,
                 packName = packNames,
+                packId = "",
                 isRunning = true,
                 activeDomainTag = "",
                 hardwareSummaryBadge = hwBadge
@@ -597,6 +666,9 @@ class RecognitionController(
     @Synchronized
     fun stop() {
         running.set(false)
+        heldPoliceState = null
+        heldPoliceUntilMs = 0L
+        heldPoliceKey = ""
         captureManager.stop()
         captureInput?.stop()
         captureThread?.interrupt()

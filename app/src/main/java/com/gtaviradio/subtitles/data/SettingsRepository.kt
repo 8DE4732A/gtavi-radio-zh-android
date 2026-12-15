@@ -50,7 +50,10 @@ data class SubtitleSettings(
     val enablePolice: Boolean = false,
     val sensitivityLevel: SensitivityLevel = SensitivityLevel.EXTREME,
     val micPolicy: MicPolicyOption = MicPolicyOption.AUTO_ADAPTIVE,
-    val lanSubtitleAddress: String? = null
+    val policeMinHoldSec: Float = 4.0f,
+    val enableTypeColors: Boolean = true,
+    val lanSubtitleAddress: String? = null,
+    val lanWebServerEnabled: Boolean = false
 )
 
 class SettingsRepository(private val context: Context) {
@@ -72,7 +75,10 @@ class SettingsRepository(private val context: Context) {
         val ENABLE_POLICE = booleanPreferencesKey("enable_police")
         val SENSITIVITY_LEVEL = stringPreferencesKey("sensitivity_level")
         val MIC_POLICY = stringPreferencesKey("mic_policy")
+        val POLICE_MIN_HOLD_SEC = floatPreferencesKey("police_min_hold_sec")
+        val ENABLE_TYPE_COLORS = booleanPreferencesKey("enable_type_colors")
         val LAN_SUBTITLE_ADDRESS = stringPreferencesKey("lan_subtitle_address")
+        val LAN_WEB_SERVER_ENABLED = booleanPreferencesKey("lan_web_server_enabled")
     }
 
     val settingsFlow: Flow<SubtitleSettings> = context.dataStore.data.map { p ->
@@ -102,7 +108,10 @@ class SettingsRepository(private val context: Context) {
             enablePolice = p[Keys.ENABLE_POLICE] ?: false,
             sensitivityLevel = sens,
             micPolicy = micPol,
-            lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS]
+            policeMinHoldSec = p[Keys.POLICE_MIN_HOLD_SEC] ?: 4.0f,
+            enableTypeColors = p[Keys.ENABLE_TYPE_COLORS] ?: true,
+            lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS],
+            lanWebServerEnabled = p[Keys.LAN_WEB_SERVER_ENABLED] ?: false
         )
     }
 
@@ -132,7 +141,10 @@ class SettingsRepository(private val context: Context) {
                 micPolicy = runCatching {
                     MicPolicyOption.valueOf(p[Keys.MIC_POLICY] ?: MicPolicyOption.AUTO_ADAPTIVE.name)
                 }.getOrDefault(MicPolicyOption.AUTO_ADAPTIVE),
-                lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS]
+                policeMinHoldSec = p[Keys.POLICE_MIN_HOLD_SEC] ?: 4.0f,
+                enableTypeColors = p[Keys.ENABLE_TYPE_COLORS] ?: true,
+                lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS],
+                lanWebServerEnabled = p[Keys.LAN_WEB_SERVER_ENABLED] ?: false
             )
             val next = transform(current)
             p[Keys.LANGUAGE_MODE] = next.languageMode.name
@@ -152,9 +164,12 @@ class SettingsRepository(private val context: Context) {
             p[Keys.ENABLE_POLICE] = next.enablePolice
             p[Keys.SENSITIVITY_LEVEL] = next.sensitivityLevel.name
             p[Keys.MIC_POLICY] = next.micPolicy.name
+            p[Keys.POLICE_MIN_HOLD_SEC] = next.policeMinHoldSec
+            p[Keys.ENABLE_TYPE_COLORS] = next.enableTypeColors
             val lanAddress = next.lanSubtitleAddress
             if (lanAddress == null) p.remove(Keys.LAN_SUBTITLE_ADDRESS)
             else p[Keys.LAN_SUBTITLE_ADDRESS] = lanAddress
+            p[Keys.LAN_WEB_SERVER_ENABLED] = next.lanWebServerEnabled
         }
     }
 }

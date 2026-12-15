@@ -237,7 +237,7 @@ const std::vector<float>* DctTemplateReader::get(uint32_t track_n) {
     }
     if (!is_open() || track_n >= entries_.size()) return nullptr;
     const Entry e = entries_[track_n];
-    if (e.bytes < 20 || e.offset + e.bytes > packets_size_) return nullptr;
+    if (e.bytes < 20 || e.bytes > 2u * 1024u * 1024u || e.offset + e.bytes > packets_size_) return nullptr;
 
     compressed_buf_.resize(e.bytes);
     if (seek64(packets_file_, e.offset) != 0) return nullptr;
@@ -274,6 +274,7 @@ bool DctTemplateReader::decode_packet(const uint8_t* packet, size_t size, std::v
     const size_t pos_bytes = (keep == width) ? 0 : ((static_cast<size_t>(blocks) * keep * 9 + 7) / 8);
     const size_t q_bytes = (static_cast<size_t>(blocks) * keep * 4 + 7) / 8;
     const size_t payload_bytes = 4 * static_cast<size_t>(blocks) + pos_bytes + q_bytes;
+    if (payload_bytes > 4u * 1024u * 1024u) return false;
 
     payload_buf_.resize(payload_bytes);
 #ifdef GAMESUB_NO_ZLIB
@@ -404,7 +405,7 @@ const SpectralTemplateReader::Spectrum* SpectralTemplateReader::get(uint32_t tra
     auto eit = std::lower_bound(entries_.begin(), entries_.end(), track_n,
         [](const Entry& e, uint32_t t) { return e.track < t; });
     if (eit == entries_.end() || eit->track != track_n) return nullptr;
-    if (eit->bytes < 9 || static_cast<uint64_t>(eit->offset) + eit->bytes > packets_size_) return nullptr;
+    if (eit->bytes < 9 || eit->bytes > 1024u * 1024u || static_cast<uint64_t>(eit->offset) + eit->bytes > packets_size_) return nullptr;
 
     compressed_buf_.resize(eit->bytes);
     if (seek64(packets_file_, eit->offset) != 0) return nullptr;
@@ -433,6 +434,7 @@ bool SpectralTemplateReader::decode_packet(const uint8_t* packet, size_t size, S
     const uint32_t frames = (length >= 176) ? (1u + (length - 176u) / 220u) : 0u;
     const size_t mask_bytes = (frames + 7u) / 8u;
     const size_t expected = mask_bytes + 4u * frames;
+    if (expected > 2u * 1024u * 1024u) return false;
 
     payload_buf_.resize(expected);
 #ifdef GAMESUB_NO_ZLIB

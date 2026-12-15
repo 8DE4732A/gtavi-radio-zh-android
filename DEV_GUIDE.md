@@ -42,14 +42,18 @@
 - **Gradle 预检 (`checkExternalPacks`)**：`app/build.gradle.kts` 将 `../resources/apk_assets` 设为 `main.assets.srcDirs`，并在 `preBuild` 前校验 `radio / music / npc` 的三大件是否齐全。
 
 ### 2.3 常用构建与安装命令
+- 从 `v1.2.0` 起引入 `phone` 与 `tv` 两个 `productFlavors`（`tv` 使用 `.tv` 包名后缀），产物目录相应变更为 `app/build/outputs/apk/{phone,tv}/{debug,release}/`：
 ```powershell
 $env:JAVA_HOME = "D:\Android\jdk-17"
 $env:ANDROID_HOME = "D:\Android\sdk"
-D:\Android\gradle-8.5\bin\gradle.bat assemblePhoneDebug assemblePhoneRelease assembleTvRelease --no-daemon
+D:\Android\gradle-8.5\bin\gradle.bat assemblePhoneDebug assemblePhoneRelease assembleTvDebug assembleTvRelease --no-daemon
 
-# 注意：三星等支持应用分身 (User 95: DUAL_APP) 的设备必须带 --user 0，否则会出现双图标
+# 手机版安装：注意三星等支持应用分身 (User 95: DUAL_APP) 的设备必须带 --user 0，否则会出现双图标
 adb install -r --user 0 app/build/outputs/apk/phone/debug/app-phone-debug.apk
+# 电视版安装
+adb install -r app/build/outputs/apk/tv/release/app-tv-release.apk
 ```
+- **16 KB 内存页大小兼容**：`CMakeLists.txt` 对 `libgamesub_engine.so` 显式链接 `-Wl,-z,max-page-size=16384`，且 `app/build.gradle.kts` 设置 `packaging.jniLibs.useLegacyPackaging = true`，确保 Android 15–17 的 16 KB 页机型（如小米 17 系列）可正常装载原生库。
 
 ---
 
@@ -135,7 +139,13 @@ adb install -r --user 0 app/build/outputs/apk/phone/debug/app-phone-debug.apk
   - 居中歌词式 `LazyColumn`（中心放大高亮，前后句淡化）；
   - 仅在真实触摸（`PointerEventPass.Initial` + `DragInteraction`）时唤醒顶部状态栏/设置按钮，3.5 秒无操作渐隐；手动拖拽松手后 1 秒自动滚回当前字幕。
 - **外部警用包导入（`PolicePackImporter.kt`）**：
-  - 使用 `ActivityResultContracts.OpenDocument()` 导入 `police_pack.zip`（PC 端以 `ZIP_STORED` 无压缩打包，手机端流式写入 `packs/police.tmp/` 并原子重命名），支持 `StatFs` 剩余空间检查（`>= 2.24 GiB`）、进度回调及一键卸载。
+  - 使用 `ActivityResultContracts.OpenDocument()` 导入 `police_pack.zip`（PC 端以 `ZIP_STORED` 无压缩打包，手机端流式写入 `packs/police.tmp/` 并原子重命名），支持 `StatFs` 剩余空间检查（`>= 2.24 GiB`）、导入前文件大小 sanity check（`< 1.5 GB` 立即拦截）、`ZipException`/`EOFException` 完整性友好报错提示、进度回调及一键卸载。
+- **局域网字幕输出（`network/`）**：
+  - `LanSubtitleSender.kt`：可选向指定私网 IPv4 UDP `18765` 推送 JSON 字幕（配合 `app/src/tv/` 无障碍叠层或 `tools/receive_lan_subtitles.py`）。
+  - `LanWebSubtitleServer.kt`：纯 JDK `ServerSocket` 实现的轻量 HTTP + SSE 服务器（默认端口 `18766`，自动检测局域网 IPv4），支持浏览器零客户端查看及 `?transparent=1` OBS 叠加。
+- **字幕按类型配色与警用最短停留（`RecognitionController.kt` / `SubtitleScreen.kt`）**：
+  - `SubtitleUiState.packId` 透传当前命中库 ID，前端支持四色区分（`radio` 白、`music` 暖金、`npc` 薄荷绿、`police` 警蓝）；
+  - `policeMinHoldSec`（默认 `4.0s`）在 `publishUiTick()` 层对短促警用台词提供阅读滞留保护，新前景对白可即时打断覆盖。
 - **实时日志排查**：
   - Kotlin 标签：`GameSub`
   - C++ 原生标签：`GameSubNative`（每步输出 `win / db / silent / exp / disc / cont / st / l / t / p / ms`）

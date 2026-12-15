@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.gtaviradio.subtitles.audio.DebugDiagnostics
 import com.gtaviradio.subtitles.audio.RecognitionController
 import com.gtaviradio.subtitles.data.PolicePackImporter
 import com.gtaviradio.subtitles.data.ResourcePackInfo
@@ -29,6 +30,7 @@ import com.gtaviradio.subtitles.data.ResourcePackManager
 import com.gtaviradio.subtitles.data.SettingsRepository
 import com.gtaviradio.subtitles.data.SubtitleSettings
 import com.gtaviradio.subtitles.network.LanSubtitleSender
+import com.gtaviradio.subtitles.network.LanWebSubtitleServer
 import com.gtaviradio.subtitles.ui.DebugPanelDialog
 import com.gtaviradio.subtitles.ui.LanSubtitleDialog
 import com.gtaviradio.subtitles.ui.PoliceImportState
@@ -46,11 +48,15 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveMode()
 
+        DebugDiagnostics.installCrashHandler(filesDir)
+        DebugDiagnostics.loadPriorCrashIfPresent(filesDir)
+
         controller = RecognitionController(applicationContext)
         val packManager = ResourcePackManager(applicationContext)
         val policeImporter = PolicePackImporter(applicationContext)
         val settingsRepo = SettingsRepository(applicationContext)
         val lanSender = LanSubtitleSender()
+        val lanWebServer = LanWebSubtitleServer()
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -111,6 +117,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val webServerState by lanWebServer.state.collectAsState()
+            LaunchedEffect(settings.lanWebServerEnabled) {
+                if (settings.lanWebServerEnabled) {
+                    lanWebServer.start(scope, controller.uiState, settingsRepo.settingsFlow)
+                } else {
+                    lanWebServer.stop()
+                }
+            }
+
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     packManager.ensureAllDefaultPacksExtracted()
@@ -156,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
             DisposableEffect(Unit) {
                 onDispose {
+                    lanWebServer.stop()
                     controller.release()
                 }
             }
@@ -211,6 +227,11 @@ class MainActivity : ComponentActivity() {
             if (showLanOutput) {
                 LanSubtitleDialog(
                     initialAddress = settings.lanSubtitleAddress,
+                    webServerEnabled = settings.lanWebServerEnabled,
+                    webServerState = webServerState,
+                    onToggleWebServer = { enabled ->
+                        scope.launch { settingsRepo.update { it.copy(lanWebServerEnabled = enabled) } }
+                    },
                     sendTest = lanSender::sendTest,
                     onSave = { address ->
                         scope.launch {

@@ -23,6 +23,7 @@ if(ANDROID AND NOT GAMESUB_BUILD_HOST_TEST)
         engine_jni.cpp
     )
     target_compile_options(gamesub_engine PRIVATE -O3 -fno-math-errno -Wall -Wextra)
+    target_link_options(gamesub_engine PRIVATE "-Wl,-z,max-page-size=16384")
     find_library(log-lib log)
     find_library(z-lib z)
     target_link_libraries(gamesub_engine ${log-lib} ${z-lib})

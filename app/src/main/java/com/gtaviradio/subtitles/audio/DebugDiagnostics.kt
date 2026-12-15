@@ -5,6 +5,9 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -230,6 +233,43 @@ object DebugDiagnostics {
             appendLine("--- 运行日志 (最新 ${s.logs.size} 条) ---")
             for (e in s.logs) {
                 appendLine("${e.timestamp} [${e.level.name}/${e.tag}] ${e.message}")
+            }
+        }
+    }
+
+    @Volatile
+    private var crashHandlerInstalled = false
+
+    fun installCrashHandler(filesDir: File) {
+        if (crashHandlerInstalled) return
+        crashHandlerInstalled = true
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                val text = buildString {
+                    appendLine("time=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+                    appendLine("device=${Build.BRAND} ${Build.MODEL} Android ${Build.VERSION.RELEASE} API=${Build.VERSION.SDK_INT}")
+                    appendLine("abi=${Build.SUPPORTED_ABIS.joinToString(",")}")
+                    appendLine("thread=${thread.name}")
+                    appendLine(sw.toString().take(6000))
+                }
+                File(filesDir, "last_crash.txt").writeText(text)
+            }
+            prev?.uncaughtException(thread, throwable)
+        }
+    }
+
+    fun loadPriorCrashIfPresent(filesDir: File) {
+        runCatching {
+            val file = File(filesDir, "last_crash.txt")
+            if (file.exists()) {
+                val content = file.readText()
+                file.delete()
+                if (content.isNotBlank()) {
+                    log(DebugLogLevel.ERROR, "CrashTrace", "检测到上次异常退出记录:\n$content")
+                }
             }
         }
     }
