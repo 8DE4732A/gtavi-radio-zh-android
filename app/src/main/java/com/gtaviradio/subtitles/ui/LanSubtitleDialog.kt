@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +62,10 @@ fun LanSubtitleDialog(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val dialogBtnColors = ButtonDefaults.textButtonColors(
+        contentColor = Color(0xFF60D5FF),
+        disabledContentColor = Color.White.copy(alpha = 0.30f)
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -166,6 +171,7 @@ fun LanSubtitleDialog(
                 )
                 TextButton(
                     enabled = target != null && !sending,
+                    colors = dialogBtnColors,
                     onClick = {
                         val recipient = target ?: return@TextButton
                         sending = true
@@ -181,16 +187,17 @@ fun LanSubtitleDialog(
                 ) { Text("发送测试") }
                 if (result.isNotEmpty()) Text(result, fontSize = 12.sp)
                 if (initialAddress != null) {
-                    TextButton(enabled = !sending, onClick = { onSave(null) }) { Text("关闭 UDP 推送") }
+                    TextButton(enabled = !sending, colors = dialogBtnColors, onClick = { onSave(null) }) { Text("关闭 UDP 推送") }
                 }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = target != null && !sending,
+                colors = dialogBtnColors,
                 onClick = { target?.hostAddress?.let(onSave) }
             ) { Text("保存 UDP 地址") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+        dismissButton = { TextButton(colors = dialogBtnColors, onClick = onDismiss) { Text("关闭") } }
     )
 }
