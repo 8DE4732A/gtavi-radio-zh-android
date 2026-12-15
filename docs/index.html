@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>GTAVI Radio Subtitles · 离线双语字幕副屏</title>
+  <meta name="description" content="基于本地离线声学指纹识别的 GTA 6 游戏音频双语字幕 Android 副屏应用。无需采集卡与联网，支持四库覆盖、多麦阵列降噪与局域网网页/电视同步。">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307090d'/%3E%3Cpath d='M18 36v-8m7 14V22m7 24V18m7 22V24m7 12v-8' stroke='%2360d5ff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至正文</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="GTAVI Radio Subtitles 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M4 14v-4m4 7V7m4 11V6m4 9V9m4 5v-4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">GTAVI Radio Subtitles</span>
+      </a>
+
+      <nav class="site-nav" aria-label="主导航">
+        <ul>
+          <li><a href="#features">核心特性</a></li>
+          <li><a href="#downloads">下载安装</a></li>
+          <li><a href="#changelog">更新日志</a></li>
+          <li><a href="https://github.com/cuicui-V5/gtavi-radio-zh-android" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Android 8.0+ · C++20 NDK 纯离线引擎 · v1.2.0</p>
+          <h1>把闲置手机变成<br><span class="accent-gradient">零延迟 GTA 6 字幕副屏</span></h1>
+          <p class="lead">
+            无需采集卡、无需电脑串流、无需联网。直接通过手机麦克风实时采集电视、音箱或手柄外放音频，毫秒级匹配双语字幕，并支持局域网网页与电视同步观看。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#downloads">
+              <span>下载 v1.2.0</span>
+            </a>
+            <a class="btn btn-secondary" href="#changelog">
+              <span>查看更新日志</span>
+            </a>
+          </div>
+          <p class="upstream-note">
+            声学指纹库与字幕数据源自上游开源项目
+            <a href="https://github.com/liusihang/Veyra-LocalizationPlus" target="_blank" rel="noopener noreferrer">Veyra-LocalizationPlus</a>
+          </p>
+        </div>
+
+        <aside class="oled-preview" aria-label="字幕效果预览">
+          <div class="phone-frame">
+            <div class="phone-topbar">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="status-label" id="preview-badge">RADIO · 电台节目</span>
+              <span class="status-meta">48 kHz · 离线</span>
+            </div>
+
+            <div class="subtitle-stage" id="subtitle-stage" data-type="radio" aria-live="polite">
+              <p class="sub-en" id="preview-en">Welcome back to Vice City FM, keeping the coast alive all night long.</p>
+              <p class="sub-zh" id="preview-zh">欢迎回到罪恶城调频，整夜为你点亮海岸线。</p>
+            </div>
+
+            <div class="preview-switcher" role="group" aria-label="切换字幕类型预览">
+              <button type="button" class="type-pill is-active" data-preview="radio" aria-pressed="true">电台</button>
+              <button type="button" class="type-pill" data-preview="music" aria-pressed="false">音乐</button>
+              <button type="button" class="type-pill" data-preview="npc" aria-pressed="false">NPC</button>
+              <button type="button" class="type-pill" data-preview="police" aria-pressed="false">警用</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <header class="section-head">
+          <h2>为什么选择离线副屏方案</h2>
+          <p>专为客厅外放与复杂游戏音效环境深度优化，兼顾识别灵敏度、OLED 护眼防烧屏与多设备兼容。</p>
+        </header>
+
+        <div class="feature-grid">
+          <article class="card">
+            <span class="card-tag tag-radio">纯本地离线</span>
+            <h3>C++20 NDK 毫秒级检索</h3>
+            <p>内置电台、音乐、NPC 三大基础库，开箱即用；可选导入 112 万+ 警用语音扩展包，二次加载约 20–40ms 秒开。</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag tag-police">局域网投屏</span>
+            <h3>内置网页字幕 &amp; 电视端</h3>
+            <p>手机 App 一键开启 HTTP + SSE 网页服务器（端口 18766），电脑/平板/电视浏览器打开即可同步看字幕，支持 OBS 透明叠加。</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag tag-npc">声学增强</span>
+            <h3>多麦阵列与上下文收敛</h3>
+            <p>8 级采集探测与自愈降级，结合 GCC-PHAT 波束成形、MCRA 降噪、GSCNV1 对话上下文及警用 3 频带包络 NCC 复核。</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag tag-music">OLED 专属</span>
+            <h3>按类型着色 &amp; 防烧屏渐隐</h3>
+            <p>纯黑省电界面、手势拖拽回看、警用最短停留（默认 4 秒），居中状态 3.5 秒自动渐隐熄屏，并兼容 16 KB 页新机。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads" class="section section-alt">
+      <div class="container">
+        <header class="section-head">
+          <h2>下载与安装</h2>
+          <p>普通玩家只需安装手机版 APK 即可使用基础三库；如需警用电台，再额外下载并导入扩展包。</p>
+        </header>
+
+        <div class="download-grid">
+          <article class="download-card is-featured">
+            <div class="download-meta">
+              <span class="badge">推荐 · 手机端</span>
+              <span class="version">v1.2.0 · 197 MB</span>
+            </div>
+            <h3>app-phone-release.apk</h3>
+            <p>已内置电台 (`radio`)、音乐 (`music`)、NPC (`npc`) 基础库，安装即可直接识别，支持局域网网页字幕输出。</p>
+            <div class="download-actions">
+              <a class="btn btn-primary" href="https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/download/v1.2.0/app-phone-release.apk">GitHub 直接下载</a>
+            </div>
+          </article>
+
+          <article class="download-card">
+            <div class="download-meta">
+              <span class="badge badge-muted">可选 · 扩展包</span>
+              <span class="version">packs-v1.0.0 · 1.87 GB</span>
+            </div>
+            <h3>police_pack.zip</h3>
+            <p>含 112 万余条警用无线电语音。请完整下载到手机本地后，在 App「设置 → 外部扩展包」中选择导入。</p>
+            <div class="download-actions">
+              <a class="btn btn-secondary" href="https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/download/packs-v1.0.0/police_pack.zip">GitHub 直接下载</a>
+            </div>
+          </article>
+
+          <article class="download-card">
+            <div class="download-meta">
+              <span class="badge badge-muted">电视端 · Android TV</span>
+              <span class="version">v1.2.0 · 197 MB</span>
+            </div>
+            <h3>app-tv-release.apk</h3>
+            <p>配合手机端局域网 UDP 推送使用的大屏电视悬浮字幕接收端，内置实验性 Redmi G Pro 27U HDMI 2 本机识别。</p>
+            <div class="download-actions">
+              <a class="btn btn-secondary" href="https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/download/v1.2.0/app-tv-release.apk">GitHub 直接下载</a>
+            </div>
+          </article>
+        </div>
+
+        <div class="mirror-banner">
+          <div class="mirror-info">
+            <h3>国内高速分流：夸克网盘</h3>
+            <p>GitHub 下载缓慢时可使用网盘镜像，包含最新 APK 与 <code>police_pack.zip</code> / <code>base_packs.zip</code>。提取码：<strong>cjbY</strong></p>
+          </div>
+          <div class="mirror-actions">
+            <button type="button" class="btn btn-secondary" id="copy-code-btn" data-code="cjbY">复制提取码 cjbY</button>
+            <a class="btn btn-primary" href="https://pan.quark.cn/s/598e614c31fb?pwd=cjbY" target="_blank" rel="noopener noreferrer">前往夸克网盘</a>
+          </div>
+          <p class="copy-feedback" id="copy-feedback" role="status" aria-live="polite"></p>
+        </div>
+
+        <p class="dev-download-note">
+          二次开发者源码编译请前往
+          <a href="https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0" target="_blank" rel="noopener noreferrer">packs-v1.0.0</a>
+          下载 <code>base_packs.zip</code>，并查阅仓库内
+          <a href="https://github.com/cuicui-V5/gtavi-radio-zh-android/blob/master/DEV_GUIDE.md" target="_blank" rel="noopener noreferrer">DEV_GUIDE.md</a>。
+        </p>
+      </div>
+    </section>
+
+    <section id="changelog" class="section">
+      <div class="container">
+        <header class="section-head">
+          <h2>更新日志</h2>
+          <p>所有历史版本均保留在 GitHub Releases，按需升级或回退。</p>
+        </header>
+
+        <ol class="timeline">
+          <li class="timeline-item is-latest">
+            <div class="timeline-head">
+              <h3>v1.2.0 · 局域网网页字幕 · 警用驻留与色彩区分 · 16 KB 页加固</h3>
+              <time datetime="2026-12-15">2026-12-15</time>
+            </div>
+            <ul>
+              <li><strong>内置局域网网页字幕服务器（HTTP + SSE）</strong>：手机 App 一键开启，同局域网浏览器访问 <code>http://&lt;手机IP&gt;:18766</code> 同步观看字幕，支持字号调节、全屏与 <code>?transparent=1</code> OBS 透明叠加。</li>
+              <li><strong>局域网 UDP 推送 &amp; 独立电视端 APK</strong>：合并 PR #1，新增 <code>app-tv-release.apk</code> 电视悬浮字幕接收端（含实验性 HDMI 2 本机识别）。</li>
+              <li><strong>警用最短停留与类型着色</strong>：警用字幕默认最短驻留 4.0 秒（0~8 秒可调）；支持按库类型自动着色（电台纯白 / 音乐暖金 / NPC 薄荷绿 / 警用天蓝）。</li>
+              <li><strong>16 KB 页对齐 &amp; 稳定性加固</strong>：兼容小米 17 / Android 15–17 等 16 KB 页新机；新增 JNI 异常捕获、<code>last_crash.txt</code> 崩溃留存及警用 ZIP 导入前置体积/CRC 校验提示。</li>
+            </ul>
+          </li>
+
+          <li class="timeline-item">
+            <div class="timeline-head">
+              <h3>v1.1.1 · 居中状态 OLED 防烧屏渐隐修复</h3>
+              <time datetime="2026-12-07">2026-12-07</time>
+            </div>
+            <ul>
+              <li>「信号丢失 / 监听中 / 切换节目中」居中提示在状态切换或触屏唤醒 3.5 秒后自动渐隐至纯黑熄屏，降低 OLED 烧屏风险。</li>
+            </ul>
+          </li>
+
+          <li class="timeline-item">
+            <div class="timeline-head">
+              <h3>v1.1.0 · 多麦阵列与外放极限识别升级</h3>
+              <time datetime="2026-12-07">2026-12-07</time>
+            </div>
+            <ul>
+              <li><strong>8 级多麦探测阶梯与自愈哨兵</strong>：自动适配多麦阵列、三星 OneUI <code>@:both</code> 与通用单麦兜底，集成 GCC-PHAT 波束成形与 MCRA 在线降噪。</li>
+              <li><strong>NPC 上下文 &amp; 警用防误报</strong>：完整 C++ 移植 <code>conversations.json</code> (`GSCNV1`) 话题收敛；新增警用 3 频带包络 NCC 声学复核与 <code>SPF1</code> 对齐修复。</li>
+              <li><strong>内置调试面板</strong>：设置页实时查看麦克风档位、有效通道、命中阶段与 250 行环形日志，支持一键复制。</li>
+            </ul>
+          </li>
+
+          <li class="timeline-item">
+            <div class="timeline-head">
+              <h3>packs-v1.0.0 &amp; v1.0.0 · 首个公开版本与离线资源包</h3>
+              <time datetime="2026-12-06">2026-12-06</time>
+            </div>
+            <ul>
+              <li>发布 <code>app-release.apk</code>（内置电台、音乐、NPC 基础库）以及独立扩展包 <code>police_pack.zip</code>、开发者资源包 <code>base_packs.zip</code>。</li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        GTAVI Radio Subtitles · 开源于
+        <a href="https://github.com/cuicui-V5/gtavi-radio-zh-android" target="_blank" rel="noopener noreferrer">GitHub</a>
+        · 特别致谢
+        <a href="https://github.com/liusihang/Veyra-LocalizationPlus" target="_blank" rel="noopener noreferrer">liusihang / Veyra-LocalizationPlus</a>
+      </p>
+      <p class="footer-sub">纯离线本地处理，不收集任何录音或个人数据。</p>
+    </div>
+  </footer>
+</body>
+</html>

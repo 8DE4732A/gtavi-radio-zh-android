@@ -10,6 +10,7 @@
 [![Upstream](https://img.shields.io/badge/Powered%20by-Veyra--LocalizationPlus-FF4D8D)](https://github.com/liusihang/Veyra-LocalizationPlus)
 [![GitHub Stars](https://img.shields.io/github/stars/cuicui-V5/gtavi-radio-zh-android?style=social)](https://github.com/cuicui-V5/gtavi-radio-zh-android/stargazers)
 [![GitHub Release](https://img.shields.io/github/v/release/cuicui-V5/gtavi-radio-zh-android?color=blue)](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)
+[![Website](https://img.shields.io/badge/官网-GitHub%20Pages-0EA5E9?logo=githubpages&logoColor=white)](https://cuicui-V5.github.io/gtavi-radio-zh-android/)
 
 </div>
 
@@ -85,6 +86,30 @@
 
 ### 2. 二次开发者（克隆源码编译）
 - 需要从 **`资源包` Release** 下载 **`base_packs.zip`**（编译 APK 必需，若也要测试警用电台请把 `police_pack.zip` 也一并下载）。
+
+---
+
+## 📜 更新日志 (Changelog)
+
+### v1.2.0 (`2026-12-15`) — 局域网网页字幕 · 警用驻留与色彩区分 · 16 KB 页及稳定性加固
+- **局域网网页字幕服务器（HTTP + SSE）**：App 内一键开启，局域网任意设备浏览器访问 `http://<手机IP>:18766` 即可同步看字幕，支持字号调节、全屏与 `?transparent=1` OBS 透明背景叠加。
+- **局域网 UDP 推送 & 独立电视端 APK**：合并 PR #1，支持向桌面端或独立 `app-tv-release.apk`（含实验性 Redmi G Pro 27U HDMI 2 本机识别）推送字幕。
+- **警用最短停留与类型色彩区分**：警用字幕默认最短驻留 `4.0 秒`（`0~8 秒` 可调）；支持按库类型自动着色（电台纯白 / 音乐暖金 / NPC 薄荷绿 / 警用天蓝）。
+- **16 KB 页对齐 & 稳定性加固**：原生库强制 `-Wl,-z,max-page-size=16384` 并启用 `useLegacyPackaging`，兼容小米 17 / Android 15–17 等新机；新增 JNI 异常捕获、`WVT1`/`SPF1` 边界校验、`last_crash.txt` 崩溃日志留存及警用 ZIP 导入前置体积/CRC 校验提示。
+
+### v1.1.1 (`2026-12-07`) — 居中状态 OLED 防烧屏渐隐修复
+- 「信号丢失 / 监听中 / 切换节目中」居中提示在状态切换或触屏唤醒 `3.5 秒` 后自动 `fadeOut` 至 `#000000` 纯黑熄屏，降低 OLED 烧屏风险。
+
+### v1.1.0 (`2026-12-07`) — 多麦阵列与外放极限识别升级
+- **8 级多麦探测阶梯与自愈哨兵**：自动适配旗舰多麦、三星 OneUI `@:both` 与通用单麦兜底，支持 `GCC-PHAT` 时延对齐波束成形与 `MCRA` 在线稳态噪声维纳谱减。
+- **NPC 上下文与警用防误报**：完整 C++ 移植 `conversations.json` (`GSCNV1`) 话题收敛与跨话题预测；新增警用 **3 频带包络 NCC** 声学复核与 `SPF1` 对齐修复。
+- **内置调试面板**：设置页可查看麦克风档位、有效通道、命中阶段、耗时及 250 行环形日志，支持一键复制。
+
+### packs-v1.0.0 (`2026-12-06`) — 离线指纹与字幕资源包
+- 发布 `base_packs.zip`（开发者源码编译用）与 `police_pack.zip`（玩家导入用，含 112 万+ 警用语音指纹，Deflate 压缩至 `1.87 GB`）。
+
+### v1.0.0 (`2026-12-06`) — 首个公开版本
+- 基于 `C++20 NDK` 声学指纹引擎与 Jetpack Compose 纯黑 OLED 副屏 UI，内置电台 (`radio`)、音乐 (`music`)、NPC (`npc`) 三大基础库，支持双域前景叠加与手势回看。
 
 ---
 
