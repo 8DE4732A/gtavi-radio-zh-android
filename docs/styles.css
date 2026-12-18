@@ -11,6 +11,7 @@
   --accent-music: #ffe082;
   --accent-npc: #80f2c2;
   --accent-police: #60d5ff;
+  --accent-stream: #a78bfa;
   --brand: #60d5ff;
   --brand-ink: #04131d;
   --radius-sm: 10px;
@@ -381,7 +382,7 @@ code {
 /* Feature Grid */
 .feature-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
   gap: 1.1rem;
 }
 
@@ -416,6 +417,7 @@ code {
 .tag-police { color: var(--accent-police); }
 .tag-npc { color: var(--accent-npc); }
 .tag-music { color: var(--accent-music); }
+.tag-stream { color: var(--accent-stream); }
 
 /* Downloads */
 .download-grid {
