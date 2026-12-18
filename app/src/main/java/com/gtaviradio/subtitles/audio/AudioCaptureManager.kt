@@ -833,6 +833,10 @@ class AudioCaptureManager(private val context: Context) {
                 probeWatchdog.shutdownNow()
             }
         } finally {
+            // 采集线程是 AudioRecord 的唯一释放者：覆盖停止、interrupt 与异常退出。
+            runCatching { currentRecorder?.stop() }
+            runCatching { currentRecorder?.release() }
+            currentRecorder = null
             unregisterCallbacks()
         }
     }

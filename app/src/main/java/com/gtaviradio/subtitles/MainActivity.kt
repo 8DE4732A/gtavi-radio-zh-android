@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             val uiState by controller.uiState.collectAsState()
+            val streamingState by controller.streamingState.collectAsState()
+            LaunchedEffect(Unit) {
+                controller.setChiakiCallbacks()
+            }
             val loadedSettings by settingsRepo.settingsFlow.collectAsState(initial = null)
             val settings = loadedSettings ?: SubtitleSettings()
             var packs by remember { mutableStateOf<List<ResourcePackInfo>>(emptyList()) }
@@ -213,7 +217,12 @@ class MainActivity : ComponentActivity() {
                     onUpdate = { transform ->
                         scope.launch { settingsRepo.update(transform) }
                     },
-                    onDismiss = { showSettings = false }
+                    onDismiss = { showSettings = false },
+                    streamingState = streamingState,
+                    onStartStreaming = { host, accountId, pin ->
+                        controller.startStreaming(host, accountId, pin)
+                    },
+                    onStopStreaming = { controller.stopStreaming() }
                 )
             }
 

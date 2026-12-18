@@ -384,6 +384,10 @@ private fun StatusPill(uiState: SubtitleUiState) {
                 fontWeight = FontWeight.Bold
             )
         }
+        Box(Modifier.size(7.dp).clip(CircleShape).background(if (uiState.audioSourceLabel == "PS5 串流") Color(0xFFA78BFA) else Color(0xFFFFB300)))
+        Spacer(Modifier.width(5.dp))
+        Text(uiState.audioSourceLabel, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
         Text(
             text = uiState.statusMessage,
             color = Color.White.copy(alpha = 0.88f),

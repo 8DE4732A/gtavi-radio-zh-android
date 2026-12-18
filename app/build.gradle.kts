@@ -18,6 +18,12 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++20", "-O3", "-fno-math-errno")
+                val chiakiEnabled = (project.findProperty("GAMESUB_HAS_CHIAKI") as? String) == "true"
+                val chiakiDist = project.findProperty("CHIAKI_DIST_DIR") as? String
+                arguments += "-DGAMESUB_HAS_CHIAKI=${if (chiakiEnabled) "ON" else "OFF"}"
+                if (chiakiEnabled && chiakiDist != null) {
+                    arguments += "-DCHIAKI_DIST_DIR=$chiakiDist"
+                }
                 arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }

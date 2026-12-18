@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,16 +27,23 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gtaviradio.subtitles.data.ImportProgress
@@ -44,6 +52,8 @@ import com.gtaviradio.subtitles.data.MicPolicyOption
 import com.gtaviradio.subtitles.data.ResourcePackInfo
 import com.gtaviradio.subtitles.data.SensitivityLevel
 import com.gtaviradio.subtitles.data.SubtitleSettings
+import com.gtaviradio.subtitles.audio.StreamingUiState
+import com.gtaviradio.subtitles.streaming.StreamingPhase
 import kotlin.math.roundToInt
 
 private val PRESET_COLORS = listOf(
@@ -72,7 +82,10 @@ fun SettingsSheet(
     onOpenDebugPanel: () -> Unit,
     onOpenLanOutput: () -> Unit,
     onUpdate: ((SubtitleSettings) -> SubtitleSettings) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    streamingState: StreamingUiState? = null,
+    onStartStreaming: ((String, String, String) -> Unit)? = null,
+    onStopStreaming: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -369,6 +382,36 @@ fun SettingsSheet(
             }
 
             Spacer(Modifier.height(14.dp))
+            if (streamingState != null) {
+                SectionLabel("PS5 串流（音频识别）")
+                val state = streamingState
+                val hostText = remember { mutableStateOf(state.host) }; val accountIdText = remember { mutableStateOf(state.psnAccountId) }; val pinText = remember { mutableStateOf("") }
+                // PIN 仅在首次或重新配对时输入；收到“已连接”后清空输入框。
+                LaunchedEffect(state.active, state.phase) {
+                    if (state.active && state.phase == StreamingPhase.STREAMING) pinText.value = ""
+                }
+                Text("状态：${state.phase.label}${if (state.active) " · 串流中" else ""}", color = Color(0xFF38BDF8), fontSize = 13.sp)
+                if (state.status.isNotEmpty()) Text(state.status, color = Color(0xFF94A3B8), fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("串流时直接识别 PS5 音频，手机麦克风停止采集。", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, lineHeight = 17.sp)
+                Text("建议用第二个 PS5 用户串流，主账号继续游玩；配对成功后无需再填 PIN。", color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, lineHeight = 15.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StreamingInputField(hostText.value, { hostText.value = it }, "主机 IP", "192.168.1.x", KeyboardType.Uri)
+                    StreamingInputField(accountIdText.value, { accountIdText.value = it }, "PSN Account-ID（Base64）", "Base64 Account-ID", KeyboardType.Text)
+                    StreamingInputField(pinText.value, { pinText.value = it.filter { c -> c.isDigit() } }, "配对码 PIN（首次配对时填写）", "仅首次配对时填入，见主机屏幕", KeyboardType.Number)
+                }
+                Spacer(Modifier.height(8.dp))
+                val busy = state.phase == StreamingPhase.AUTHENTICATING || state.phase == StreamingPhase.CONNECTING
+                Button(enabled = !busy,
+                    onClick = { if (state.active) onStopStreaming?.invoke() else onStartStreaming?.invoke(hostText.value, accountIdText.value, pinText.value) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA78BFA), contentColor = Color(0xFF141821))) {
+                    Text(when { state.active -> "断开串流，恢复麦克风"; busy -> "连接中…"; else -> "开始串流" })
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
             OutlinedButton(
                 onClick = onOpenDebugPanel,
                 modifier = Modifier.fillMaxWidth()
@@ -379,6 +422,28 @@ fun SettingsSheet(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun StreamingInputField(value: String, onValueChange: (String) -> Unit, label: String, placeholder: String, keyboardType: KeyboardType) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = { Text(placeholder, fontSize = 12.sp) },
+        singleLine = true,
+        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+            focusedBorderColor = Color(0xFF60D5FF), unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+            focusedLabelColor = Color(0xFF60D5FF), unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+            focusedPlaceholderColor = Color.White.copy(alpha = 0.35f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.35f),
+            cursorColor = Color(0xFF60D5FF)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
