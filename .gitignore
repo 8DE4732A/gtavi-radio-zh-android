@@ -19,6 +19,10 @@ Thumbs.db
 __pycache__/
 *.pyc
 
+# chiaki-ng 源码与交叉编译产物、构建日志
+vendor/
+.build-logs/
+
 # External resource packs & binary index/database files
 resources/
 dist/
