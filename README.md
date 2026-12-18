@@ -54,6 +54,8 @@
 
 ---
 
+- **PS5 音频-only 串流识别（arm64 可选）**：通过 chiaki-ng 接收主机音频并直接送入识别引擎；首次或重新配对需填写主机 IP、PSN Account-ID（Base64）与配对码 PIN，自动注册并连接；配对成功后可复用保存的配对信息直接连接，无需再填 PIN。识别参数自动切换到串流档位（静音阈值 -65、9 票 / 1.55、增益 1.0）。未编译串流库的版本显示"未接入"，不影响原有麦克风识别。
+
 ## ⚠️ 识别效果说明与交流反馈
 
 由于本方案采用**手机麦克风实时收音**（而非采集卡/电脑内录的纯数字音频流），实际识别准确率与响应速度会受到多种物理条件的影响：
@@ -152,7 +154,21 @@ D:\Android\gradle-8.5\bin\gradle.bat assemblePhoneDebug assemblePhoneRelease ass
 - 手机发布版 `app/build/outputs/apk/phone/release/app-phone-release.apk`
 - 电视发布版 `app/build/outputs/apk/tv/release/app-tv-release.apk`
 
-### 3. 安装到手机
+### 3. 启用 PS5 串流（可选，仅 arm64）
+
+串流依赖 chiaki-ng，源码与产物不入库，按需生成（需 JDK 17、Android SDK、NDK `28.2.13676358`、`cmake`、`protoc`，脚本可重复执行）：
+
+```bash
+bash scripts/fetch_chiaki.sh          # 拉取 chiaki-ng（含子模块）到 vendor/chiaki-ng
+bash scripts/build_android_deps.sh    # 交叉编译 arm64-v8a 依赖到 vendor/chiaki-android/arm64-v8a
+gradle assemblePhoneDebug -PGAMESUB_HAS_CHIAKI=true -PCHIAKI_DIST_DIR="$PWD/vendor/chiaki-android/arm64-v8a"
+```
+
+无 Gradle wrapper，使用本机 `gradle`；Windows 在 Git Bash / MSYS 执行，把 `$PWD` 换成仓库路径，不要在 PowerShell 直接运行 `.sh`。
+
+在 **设置 → PS5 串流** 输入主机 IP、PSN Account-ID（Base64）与配对码 PIN 后点击「开始串流」：停止麦克风采集并自动注册连接；仅在收到「已连接」后保存配对信息并清空 PIN，同主机同账号留空 PIN 直接复用，填新 PIN 重新配对，失败或断线不清除已保存配对；停止串流恢复麦克风。建议用第二个 PS5 用户串流，主账号继续游玩；非 arm64 构建显示"未接入"，不影响麦克风识别。集成 chiaki-ng，遵循 AGPL-3.0 许可。
+
+### 4. 安装到手机
 
 ```powershell
 # 建议携带 --user 0，避免在支持应用分身的机型（如三星 One UI）上出现重复图标

@@ -160,3 +160,10 @@ adb install -r app/build/outputs/apk/tv/release/app-tv-release.apk
    - 常规阈值：`fp_index.hpp` `MatchConfig`（`min_votes`, `margin`, `track_votes`）与 `recognition_session.cpp` 各 Tier 的滤波截止频率/脉冲阈值。
    - 警用阈值：`police_matcher.cpp` 中的 `min_votes=5`、`verify_wvt1` 的 `min_corr / min_ratio` 与 `highpass_650`。
 3. **修改 UI 交互与样式**：所有字幕渲染逻辑集中于 `ui/SubtitleScreen.kt`，设置项持久化集中于 `data/SettingsRepository.kt`。
+
+## 7. PS5 串流音频接入（chiaki-ng）
+
+- **能力边界与构建**：仅 arm64-v8a 可用；`chiaki_bridge.cpp` 在未定义 `GAMESUB_HAS_CHIAKI` 或非 arm64 时编译为 stub，UI 显示"未接入"，不影响麦克风识别。依赖由 `scripts/fetch_chiaki.sh` + `scripts/build_android_deps.sh` 生成到 `vendor/chiaki-android/arm64-v8a`（不入库），Gradle 追加 `-PGAMESUB_HAS_CHIAKI=true -PCHIAKI_DIST_DIR=<dist>`；显式开启但依赖不全时 CMake 直接报错，不静默降级。
+- **音频路径与单生产者约束**：chiaki 音频回调内用 Opus 解码并下混单声道，直接调用 `RecognitionSession::push_interleaved_float`，不经过 Kotlin；引擎指针为 `std::atomic`，断开时先置空再 `stop → join → fini`。`MicArrayDsp` ring buffer 为 SPSC：开始串流前必须停麦克风采集线程并 `join`，断开后恢复用户参数并重启采集线程；识别 worker 线程全程保留。
+- **串流参数与 JNI 回调**：串流档位为 `nativeConfigure(session, -65.0, 9, 1.55, 1.0, broadcastCoastSeconds)` + `nativeConfigureAdvanced(session, sensitivityLevel.code, 0)`，断开后由 `restoreMicConfig()` 恢复（`streamConfigActive` 期间 `updateSettings` 只缓存设置）。`nativeChiakiSetCallbacks` 保存 GlobalRef 与 methodID，chiaki 回调线程按需 `AttachCurrentThread` 后调用 `ChiakiCallbacks`；接口方法用 `@Keep` 与 proguard 规则保护，避免 R8 改名。
+- **注册、复用与看门狗**：界面填写主机 IP、PSN Account-ID（Base64）与配对码 PIN，点击「开始串流」后立即停麦克风并注册获取 registKey/morning 再连接。仅收到主机「已连接」后保存配对信息并清空 PIN；下次 IP/账号一致且 PIN 留空直接 `connect`，填 PIN 则重新配对，失败或断线不清除已保存配对。连接建立后看门狗 5 秒无新音频帧自动断开并恢复麦克风，会话事件"会话结束/失败"同样回退。`AudioRecord` 在采集线程 `finally` 中统一释放。串流集成使用 chiaki-ng，遵循其 AGPL-3.0 许可。
