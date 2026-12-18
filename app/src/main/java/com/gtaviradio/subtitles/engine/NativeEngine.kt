@@ -48,4 +48,12 @@ class NativeEngine {
     external fun nativePushInterleavedFloat(sessionHandle: Long, pcm: FloatArray, frames: Int)
     external fun nativeStep(sessionHandle: Long, nowSec: Double, outResult: DoubleArray)
     external fun nativeDrainDebugReport(sessionHandle: Long): String
+
+    external fun nativeChiakiSetCallbacks(callbacks: Any?)
+    external fun nativeChiakiLinked(): Boolean
+    external fun nativeChiakiConnect(host: String, registKey: String, morning: String): Int
+    external fun nativeChiakiRegister(host: String, psnOnlineId: String, pin: String, requestId: Int): Int
+    external fun nativeChiakiDisconnect()
+    external fun nativeChiakiSetEngine(sessionHandle: Long)
+    external fun nativeChiakiAudioFrames(): Int
 }
