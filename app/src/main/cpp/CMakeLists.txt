@@ -52,6 +52,9 @@ if(ANDROID AND NOT GAMESUB_BUILD_HOST_TEST)
         set(GS_CHIAKI_LIBS chiaki protobuf-nanopb jerasure gf_complete opus curl json-c
             miniupnpc event_core event_extra event_pthreads ssl crypto)
         foreach(lib IN LISTS GS_CHIAKI_LIBS)
+            if(NOT EXISTS "${CHIAKI_DIST_DIR}/lib/lib${lib}.a")
+                message(FATAL_ERROR "缺少 chiaki 静态库: lib${lib}.a")
+            endif()
             target_link_libraries(gamesub_engine "${CHIAKI_DIST_DIR}/lib/lib${lib}.a")
         endforeach()
         target_link_libraries(gamesub_engine ${z-lib} ${log-lib} dl) # chiaki 所需的系统库（pthread 在 libc 中）

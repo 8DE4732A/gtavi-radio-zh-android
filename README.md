@@ -51,10 +51,9 @@
   - **居中状态防烧屏渐隐**：「信号丢失 / 监听中 / 切换节目中」在状态切换或触屏亮起 3.5 秒后自动 `fadeOut` 至 `#000000` 纯黑熄屏；
   - **16 KB 页大小兼容 & 异常兜底加固**：原生库强制 `-Wl,-z,max-page-size=16384` 并启用 `useLegacyPackaging`，兼容小米 17 / Android 15–17 等 16 KB 内存页新机；JNI 全入口异常捕获与警用 ZIP 导入前置体积/CRC 校验提示；
   - **内置调试面板（设置页入口）**：实时展示麦克风激活档位/黑名单/有效独立通道、命中视图与算法阶段、CPU/步进耗时及 250 行环形日志（含上次崩溃记录自动留存），支持**一键复制**方便排查调优。
+- **PS5 音频-only 串流识别（`arm64-v8a` 版内置）**：通过集成 `chiaki-ng` 直接接收 PS5 Remote Play 音频流送入本地引擎（无需采集卡与电脑中转，不发射视频流）；首次需填写主机 IP、PSN Account-ID（Base64）与配对码 PIN，配对成功后持久化凭据（不保存 PIN），支持连接中随时取消、断线与异常状态自动恢复麦克风。
 
 ---
-
-- **PS5 音频-only 串流识别（arm64 可选）**：通过 chiaki-ng 接收主机音频并直接送入识别引擎；首次或重新配对需填写主机 IP、PSN Account-ID（Base64）与配对码 PIN，自动注册并连接；配对成功后可复用保存的配对信息直接连接，无需再填 PIN。识别参数自动切换到串流档位（静音阈值 -65、9 票 / 1.55、增益 1.0）。未编译串流库的版本显示"未接入"，不影响原有麦克风识别。
 
 ## ⚠️ 识别效果说明与交流反馈
 
@@ -92,6 +91,11 @@
 ---
 
 ## 📜 更新日志 (Changelog)
+
+### v1.3.0 (`2026-12-18`) — PS5 音频串流识别接入 (`chiaki-ng` arm64)
+- **PS5 音频-only 串流识别**（合并并加固 PR #2）：手机端在 **设置 → PS5 串流（音频识别）** 填写主机 IP、PSN Account-ID（Base64）与配对码 PIN 即可直连 PS5 接收主机音频并送入本地识别引擎；配对成功后自动持久化 `registKey`/`morning`（不存储 PIN），下次留空 PIN 直接连接。
+- **音源自动切换与安全状态机**：开始串流时自动停用并 join 麦克风线程、切换 48 kHz 单声道串流参数（`-65 dB / 9 票 / 增益 1.0`）并用紫色圆点标识「PS5 串流」；支持认证/握手期随时取消、15 秒握手超时 + 5 秒断流看门狗，断线或退出自动恢复麦克风。
+- **原生与构建加固**：补全 `chiaki_bridge.cpp` 生命周期互斥锁与注册线程清理、48 kHz Opus 多声道下混与 Base64 空白字符清理、`CHIAKI_EVENT_QUIT` 详细退出原因上报，以及 GitHub Actions `arm64-v8a` 静态库交叉编译工作流（遵循 `chiaki-ng` AGPL-3.0 许可）。
 
 ### v1.2.0 (`2026-12-15`) — 局域网网页字幕 · 警用驻留与色彩区分 · 16 KB 页及稳定性加固
 - **局域网网页字幕服务器（HTTP + SSE）**：App 内一键开启，局域网任意设备浏览器访问 `http://<手机IP>:18766` 即可同步看字幕，支持字号调节、全屏与 `?transparent=1` OBS 透明背景叠加。
@@ -156,17 +160,15 @@ D:\Android\gradle-8.5\bin\gradle.bat assemblePhoneDebug assemblePhoneRelease ass
 
 ### 3. 启用 PS5 串流（可选，仅 arm64）
 
-串流依赖 chiaki-ng，源码与产物不入库，按需生成（需 JDK 17、Android SDK、NDK `28.2.13676358`、`cmake`、`protoc`，脚本可重复执行）：
+串流依赖 `chiaki-ng`（遵循 `AGPL-3.0` 许可），源码与产物不入库，可通过 GitHub Actions（`.github/workflows/build-chiaki-deps.yml`）或 Linux/macOS 本地脚本交叉编译到 `vendor/chiaki-android/arm64-v8a`：
 
 ```bash
 bash scripts/fetch_chiaki.sh          # 拉取 chiaki-ng（含子模块）到 vendor/chiaki-ng
 bash scripts/build_android_deps.sh    # 交叉编译 arm64-v8a 依赖到 vendor/chiaki-android/arm64-v8a
-gradle assemblePhoneDebug -PGAMESUB_HAS_CHIAKI=true -PCHIAKI_DIST_DIR="$PWD/vendor/chiaki-android/arm64-v8a"
+gradle assemblePhoneRelease -PGAMESUB_HAS_CHIAKI=true -PCHIAKI_DIST_DIR="$PWD/vendor/chiaki-android/arm64-v8a"
 ```
 
-无 Gradle wrapper，使用本机 `gradle`；Windows 在 Git Bash / MSYS 执行，把 `$PWD` 换成仓库路径，不要在 PowerShell 直接运行 `.sh`。
-
-在 **设置 → PS5 串流** 输入主机 IP、PSN Account-ID（Base64）与配对码 PIN 后点击「开始串流」：停止麦克风采集并自动注册连接；仅在收到「已连接」后保存配对信息并清空 PIN，同主机同账号留空 PIN 直接复用，填新 PIN 重新配对，失败或断线不清除已保存配对；停止串流恢复麦克风。建议用第二个 PS5 用户串流，主账号继续游玩；非 arm64 构建显示"未接入"，不影响麦克风识别。集成 chiaki-ng，遵循 AGPL-3.0 许可。
+在 **设置 → PS5 串流（音频识别）** 输入主机 IP、PSN Account-ID（Base64）与配对码 PIN 后点击「开始串流」：停止麦克风采集并自动注册连接；仅在收到「已连接」后保存配对信息并清空 PIN，同主机同账号留空 PIN 直接复用，填新 PIN 重新配对，失败或断线不清除已保存配对；停止/取消串流恢复麦克风。建议用第二个 PS5 用户串流，主账号继续游玩；未链接串流库的构建界面按钮置灰显示未接入，不影响麦克风识别。
 
 ### 4. 安装到手机
 
@@ -190,4 +192,5 @@ adb install -r --user 0 app/build/outputs/apk/phone/debug/app-phone-debug.apk
 ## 📄 开源协议与致谢声明
 
 - 声学指纹与字幕资源格式遵循上游项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) 的开源协议与署名要求。
-- 再次向 **liusihang**、**Veyra** 及所有参与字幕听译润色的贡献者致以最诚挚的感谢！
+- PS5 音频串流功能集成 [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng)，遵循其 **AGPL-3.0** 开源许可。
+- 再次向 **liusihang**、**Veyra**、**chiaki-ng** 及所有参与字幕听译润色的贡献者致以最诚挚的感谢！

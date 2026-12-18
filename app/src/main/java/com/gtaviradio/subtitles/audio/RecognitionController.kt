@@ -724,10 +724,14 @@ class RecognitionController(
     private fun submitStream(task: () -> Unit) { runCatching { streamingExecutor.execute(task) } }
     /** 开始串流：已保存配对且输入匹配时直接连接（无需 PIN）；首次或重新配对时才用 PIN 注册。 */
     fun startStreaming(host: String, psnAccountId: String, pin: String) {
+        if (!StreamingClient.isLinked) {
+            _streamingState.update { it.copy(phase = StreamingPhase.UNAVAILABLE, active = false, status = "当前构建未接入 PS5 串流（需 arm64 构建）") }
+            return
+        }
         val trimmedHost = host.trim(); val trimmedAccountId = psnAccountId.trim(); val trimmedPin = pin.trim()
         val inputError = if (trimmedHost.isEmpty()) "请填写主机 IP" else if (trimmedAccountId.isEmpty()) "请填写 PSN Account-ID（Base64）" else null
         if (inputError != null) { _streamingState.update { it.copy(status = inputError) }; return }
-        streamingExecutor.execute {
+        submitStream {
             var error: String? = null
             val useSaved: Boolean
             val generation: Int
@@ -751,35 +755,37 @@ class RecognitionController(
                 }
             }
             val startError = error
-            if (startError != null) { _streamingState.update { it.copy(status = startError) }; return@execute }
+            if (startError != null) { _streamingState.update { it.copy(status = startError) }; return@submitStream }
             DebugDiagnostics.log(DebugLogLevel.MIC, "Chiaki", "开始串流：$trimmedHost")
             if (!stopCaptureForStreaming()) {
                 Log.w("GameSub", "采集线程未能退出，放弃串流"); DebugDiagnostics.log(DebugLogLevel.WARN, "Chiaki", "采集线程未能退出，放弃串流")
                 synchronized(lifecycleLock) { streamPhase = StreamPhase.IDLE }
                 _streamingState.update { it.copy(active = false, phase = StreamingPhase.FAILED, status = "采集线程未退出，放弃串流") }
                 setAudioSourceLabel("麦克风"); restoreMicConfig(); recoverCaptureAfterFailedStop()
-                return@execute
+                return@submitStream
             }
-            synchronized(lifecycleLock) { if (!isStreamGenerationCurrent(generation)) return@execute; StreamingClient.setEngine(0L) }
+            synchronized(lifecycleLock) { if (!isStreamGenerationCurrent(generation)) return@submitStream; StreamingClient.setEngine(0L) }
             val handle = sessionLock.write {
                 if (ensureNativeSessionForStream(48000, 1) == 0L) return@write 0L
                 engine.nativeConfigure(sessionHandle, -65.0, 9, 1.55, 1.0, broadcastCoastSeconds)
-                engine.nativeConfigureAdvanced(sessionHandle, currentSettings.sensitivityLevel.code, 0); sessionHandle
+                engine.nativeConfigureAdvanced(sessionHandle, currentSettings.sensitivityLevel.code, 0)
+                engine.nativeSetPoliceEnabled(sessionHandle, currentSettings.enablePolice)
+                sessionHandle
             }
             if (handle == 0L) {
                 DebugDiagnostics.log(DebugLogLevel.ERROR, "Chiaki", "创建串流识别会话失败")
-                synchronized(lifecycleLock) { if (isStreamGenerationCurrent(generation)) endAttemptLocked("会话已释放", failure = false) }; return@execute
+                synchronized(lifecycleLock) { if (isStreamGenerationCurrent(generation)) endAttemptLocked("会话已释放", failure = false) }; return@submitStream
             }
             if (useSaved) {
                 synchronized(lifecycleLock) {
-                    if (!isStreamGenerationCurrent(generation)) return@execute; pendingRegisterGeneration = 0
+                    if (!isStreamGenerationCurrent(generation)) return@submitStream; pendingRegisterGeneration = 0
                     _streamingState.update { it.copy(active = false, phase = StreamingPhase.CONNECTING, status = "已保存配对信息，正在直接连接 PS5…") }
                 }
                 DebugDiagnostics.log(DebugLogLevel.INFO, "Chiaki", "使用已保存的配对信息，直接连接 $trimmedHost")
-                connectStream(handle, trimmedHost, savedStreaming.registKey, savedStreaming.morning, generation, usingSaved = true); return@execute
+                connectStream(handle, trimmedHost, savedStreaming.registKey, savedStreaming.morning, generation, usingSaved = true); return@submitStream
             }
             synchronized(lifecycleLock) {
-                if (!isStreamGenerationCurrent(generation)) return@execute; pendingRegisterGeneration = generation
+                if (!isStreamGenerationCurrent(generation)) return@submitStream; pendingRegisterGeneration = generation
                 _streamingState.update { it.copy(active = false, phase = StreamingPhase.AUTHENTICATING, status = "正在注册 PS5 主机…") }
             }
             DebugDiagnostics.log(DebugLogLevel.INFO, "Chiaki", "注册 PS5 主机")
@@ -823,9 +829,9 @@ class RecognitionController(
             StreamingClient.setEngine(handle); streamPhase = StreamPhase.STREAMING
             pendingStreamRegistKey = registKey; pendingStreamMorning = morning
             pendingStreamUsingSaved = usingSaved; pendingStreamConnected = false
-            lastStreamFrames = StreamingClient.audioFrames(); startStreamWatchdog(generation)
-            _streamingState.update { it.copy(active = true, status = "会话已建立") }
-            DebugDiagnostics.log(DebugLogLevel.MIC, "Chiaki", "会话已建立，已切换至串流音频（麦克风采集已停止）")
+            lastStreamFrames = StreamingClient.audioFrames(); startStreamWatchdog(generation, initialDelayMs = 15000L)
+            _streamingState.update { it.copy(active = true, phase = StreamingPhase.CONNECTING, status = "正在建立 PS5 串流会话…") }
+            DebugDiagnostics.log(DebugLogLevel.MIC, "Chiaki", "会话已启动，等待 PS5 音频流（麦克风采集已停止）")
         }
     }
     /** 保存本次成功连接的主机与配对结果，不保存一次性 PIN；下次可直接连接。 */
@@ -840,7 +846,7 @@ class RecognitionController(
     private fun isUnconfirmedSavedAttempt(): Boolean = synchronized(lifecycleLock) { pendingStreamUsingSaved && !pendingStreamConnected }
     /** 停止串流：投递到 executor，与 stop / 迟到事件共用同一条 teardown 路径。 */
     fun stopStreaming() {
-        streamingExecutor.execute { if (streamPhase != StreamPhase.IDLE) teardownStreaming("已断开串流，麦克风恢复") }
+        submitStream { if (streamPhase != StreamPhase.IDLE) teardownStreaming("已断开串流，麦克风恢复") }
     }
     private fun isStreamGenerationCurrent(generation: Int): Boolean = running.get() && streamGeneration == generation
     /** 在 lifecycleLock 内调用：结束当前尝试并恢复麦克风；failure 时保留失败提示。 */
@@ -927,7 +933,7 @@ class RecognitionController(
                         pendingStreamConnected = true
                         if (pendingStreamRegistKey.isNotEmpty() && pendingStreamMorning.isNotEmpty()) persistStreamingCredentials(pendingStreamHost, pendingStreamAccountId, pendingStreamRegistKey, pendingStreamMorning)
                     }
-                    startStreamWatchdog(generation) // 看门狗的取消与创建都在锁内完成，避免与 teardown 交错产生孤儿 Timer
+                    startStreamWatchdog(generation, initialDelayMs = 5000L) // 看门狗的取消与创建都在锁内完成，避免与 teardown 交错产生孤儿 Timer
                 }
                 return@submitStream
             }
@@ -939,8 +945,8 @@ class RecognitionController(
             }
         }
     }
-    /** 5 秒无音频帧自动断开并恢复麦克风。创建/取消/检查均在 executor 内完成。 */
-    private fun startStreamWatchdog(generation: Int) {
+    /** 无音频帧看门狗：握手期给足 15s，稳定串流后 5s 无音频帧自动断开并恢复麦克风。 */
+    private fun startStreamWatchdog(generation: Int, initialDelayMs: Long = 5000L) {
         streamWatchdog?.cancel(); streamWatchdog = java.util.Timer("ChiakiWatchdog", true).apply {
             scheduleAtFixedRate(object : java.util.TimerTask() {
                 override fun run() = submitStream {
@@ -952,7 +958,7 @@ class RecognitionController(
                         teardownStreaming(if (isUnconfirmedSavedAttempt()) "5 秒无音频帧已断开；重新开始将复用配对，重新配对请填 PIN" else "5 秒无音频帧，已断开")
                     }
                 }
-            }, 5000L, 5000L)
+            }, initialDelayMs, 5000L)
         }
     }
     private fun setAudioSourceLabel(label: String) { audioSourceLabel = label; _uiState.value = _uiState.value.copy(audioSourceLabel = label) }
@@ -968,10 +974,10 @@ class RecognitionController(
         var teardownDone = true
         if (teardownPhase != null) {
             val latch = CountDownLatch(1)
-            streamingExecutor.execute { teardownStreaming(status = "已停止串流", done = latch) }
-            teardownDone = runCatching { latch.await(5, TimeUnit.SECONDS) }.getOrDefault(false)
+            val scheduled = runCatching { streamingExecutor.execute { teardownStreaming(status = "已停止串流", done = latch) } }.isSuccess
+            teardownDone = if (scheduled) runCatching { latch.await(5, TimeUnit.SECONDS) }.getOrDefault(false) else false
             // 不做延迟销毁登记；由 executor 的 teardown 任务自行完成，避免 chiaki 活跃时释放会话。
-            if (!teardownDone) Log.e("GameSub", "等待 chiaki 断开超时，保留会话由串流线程自行清理")
+            if (!teardownDone) Log.e("GameSub", "等待 chiaki 断开超时或执行器已关闭，保留会话")
         }
         heldPoliceState = null
         heldPoliceUntilMs = 0L

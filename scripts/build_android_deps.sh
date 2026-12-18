@@ -12,7 +12,9 @@ NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 if [ -z "$NDK" ]; then SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"; [ -d "$SDK/ndk" ] && NDK="$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
 if [ -z "$NDK" ] || { [ ! -x "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang" ] && [ ! -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; }; then die "找不到 NDK。请设置 ANDROID_NDK_HOME 或 ANDROID_NDK_ROOT。"; fi
 [ -f "$CHIAKI_SRC/CMakeLists.txt" ] || die "未找到 chiaki-ng 源码，请先运行 scripts/fetch_chiaki.sh。"
-command -v protoc >/dev/null 2>&1 || die "需要 protoc（chiaki 的 nanopb 生成步骤依赖它）。请 brew install protobuf 后重试。"
+command -v protoc >/dev/null 2>&1 || die "需要 protoc（chiaki 的 nanopb 生成步骤依赖它）。请安装 protobuf 后重试。"
+command -v pkg-config >/dev/null 2>&1 || die "需要 pkg-config。"
+JOBS="${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 PYTHON_BIN="${PYTHON:-python3}"
 [ -x "$ROOT/.build-logs/chiaki-venv/bin/python" ] && PYTHON_BIN="$ROOT/.build-logs/chiaki-venv/bin/python"
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "需要 python3（nanopb 生成步骤依赖它）。"
@@ -46,7 +48,7 @@ cmake_dep() {
   fetch_src "$name" "$url" "$strip"
   local src="$SRCDIR/$name" log="$LOGDIR/$name.log"
   cmake -B "$src/build-android" -S "$src" "${CMAKE_ARGS[@]}" -DBUILD_SHARED_LIBS=OFF "$@" >"$log" 2>&1 || fail "$name configure" "$log"
-  cmake --build "$src/build-android" -j4 >>"$log" 2>&1 || fail "$name build" "$log"
+  cmake --build "$src/build-android" -j"$JOBS" >>"$log" 2>&1 || fail "$name build" "$log"
   cmake --install "$src/build-android" >>"$log" 2>&1 || fail "$name install" "$log"
   ls -lh "$PREFIX/lib/$lib"
 }
@@ -65,7 +67,7 @@ build_openssl() {
     cd "$SRCDIR/openssl"
     export PATH="$TOOLCHAIN:$PATH" ANDROID_NDK_ROOT="$NDK"
     ./Configure android-arm64 no-shared no-tests --prefix="$PREFIX" --openssldir="$PREFIX/ssl" -D__ANDROID_API__="$API" >"$log" 2>&1 || fail "openssl configure" "$log"
-    make -j4 >>"$log" 2>&1 || fail "openssl build" "$log"
+    make -j"$JOBS" >>"$log" 2>&1 || fail "openssl build" "$log"
     make install_sw >>"$log" 2>&1 || fail "openssl install" "$log"
   )
   ls -lh "$PREFIX/lib/libcrypto.a"
@@ -82,7 +84,7 @@ build_curl() {
     -DCURL_CA_BUNDLE=none -DUSE_LIBIDN2=OFF -DCURL_USE_LIBPSL=OFF -DENABLE_WEBSOCKETS=ON \
     -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMB=ON \
     -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_POP3=ON -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_GOPHER=ON >"$log" 2>&1 || fail "curl configure" "$log"
-  cmake --build "$SRCDIR/curl/build-android" -j4 >>"$log" 2>&1 || fail "curl build" "$log"
+  cmake --build "$SRCDIR/curl/build-android" -j"$JOBS" >>"$log" 2>&1 || fail "curl build" "$log"
   cmake --install "$SRCDIR/curl/build-android" >>"$log" 2>&1 || fail "curl install" "$log"
   pc="$(find "$PREFIX" -name "libcurl.pc" | head -1)"
   if [ -n "$pc" ] && [ "$pc" != "$PREFIX/lib/pkgconfig/libcurl.pc" ]; then cp "$pc" "$PREFIX/lib/pkgconfig/libcurl.pc"; fi
@@ -104,7 +106,7 @@ build_chiaki() {
     -DCHIAKI_LIB_ENABLE_OPUS=ON -DCHIAKI_LIB_ENABLE_MBEDTLS=OFF -DCHIAKI_USE_SYSTEM_CURL=ON -DCURL_LIBRARY="$PREFIX/lib/libcurl.a" -DCURL_INCLUDE_DIR="$PREFIX/include" \
     -DOpus_INCLUDE_DIRS="$PREFIX/include" -DOpus_LIBRARIES="$PREFIX/lib/libopus.a" -DOPENSSL_ROOT_DIR="$PREFIX" -DOPENSSL_INCLUDE_DIR="$PREFIX/include" \
     -DOPENSSL_CRYPTO_LIBRARY="$PREFIX/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$PREFIX/lib/libssl.a" -DCHIAKI_USE_SYSTEM_NANOPB=OFF -DCHIAKI_USE_SYSTEM_JERASURE=OFF >"$log" 2>&1 || fail "chiaki configure" "$log"
-  cmake --build "$CHIAKI_SRC/build-android" --target chiaki-lib -j4 >>"$log" 2>&1 || fail "chiaki build" "$log"
+  cmake --build "$CHIAKI_SRC/build-android" --target chiaki-lib -j"$JOBS" >>"$log" 2>&1 || fail "chiaki build" "$log"
   # 手动安装头文件与静态库到 PREFIX（upstream install 规则会带上无关 target）
   mkdir -p "$PREFIX/include/chiaki" "$PREFIX/lib"
   cp -R "$CHIAKI_SRC/lib/include/chiaki/." "$PREFIX/include/chiaki/"

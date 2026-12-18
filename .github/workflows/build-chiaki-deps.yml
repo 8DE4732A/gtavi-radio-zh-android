@@ -1,0 +1,57 @@
+name: Build Chiaki Android Deps (arm64-v8a)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-chiaki-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config protobuf-compiler python3-venv python3-pip \
+            perl make build-essential curl tar xz-utils git
+
+      - name: Setup Python protobuf environment
+        run: |
+          python3 -m venv .build-logs/chiaki-venv
+          .build-logs/chiaki-venv/bin/pip install --upgrade pip
+          .build-logs/chiaki-venv/bin/pip install protobuf grpcio-tools
+
+      - name: Ensure Android NDK 28.2.13676358
+        run: |
+          NDK_DIR="${ANDROID_HOME}/ndk/28.2.13676358"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" >/dev/null
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+
+      - name: Fetch chiaki-ng source
+        run: bash scripts/fetch_chiaki.sh
+
+      - name: Build chiaki-ng arm64-v8a static libraries
+        run: |
+          JOBS="$(nproc)" bash scripts/build_android_deps.sh
+
+      - name: Verify outputs and package tarball
+        run: |
+          test -f vendor/chiaki-android/arm64-v8a/include/chiaki/session.h
+          for lib in chiaki protobuf-nanopb jerasure gf_complete opus curl json-c miniupnpc event_core event_extra event_pthreads ssl crypto; do
+            test -f "vendor/chiaki-android/arm64-v8a/lib/lib${lib}.a" || { echo "Missing lib${lib}.a"; exit 1; }
+          done
+          tar -czf chiaki-android-arm64-v8a.tar.gz -C vendor/chiaki-android arm64-v8a
+          ls -lh chiaki-android-arm64-v8a.tar.gz
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiaki-android-arm64-v8a
+          path: chiaki-android-arm64-v8a.tar.gz
+          retention-days: 14

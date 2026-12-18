@@ -12,16 +12,18 @@ android {
         applicationId = "com.gtaviradio.subtitles"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
 
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++20", "-O3", "-fno-math-errno")
                 val chiakiEnabled = (project.findProperty("GAMESUB_HAS_CHIAKI") as? String) == "true"
-                val chiakiDist = project.findProperty("CHIAKI_DIST_DIR") as? String
+                val chiakiDist = ((project.findProperty("CHIAKI_DIST_DIR") as? String)
+                    ?: "${rootProject.projectDir.absolutePath}/vendor/chiaki-android/arm64-v8a")
+                    .replace("\\", "/")
                 arguments += "-DGAMESUB_HAS_CHIAKI=${if (chiakiEnabled) "ON" else "OFF"}"
-                if (chiakiEnabled && chiakiDist != null) {
+                if (chiakiEnabled) {
                     arguments += "-DCHIAKI_DIST_DIR=$chiakiDist"
                 }
                 arguments += listOf("-DANDROID_STL=c++_shared")

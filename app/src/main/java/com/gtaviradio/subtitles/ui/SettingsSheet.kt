@@ -390,24 +390,31 @@ fun SettingsSheet(
                 LaunchedEffect(state.active, state.phase) {
                     if (state.active && state.phase == StreamingPhase.STREAMING) pinText.value = ""
                 }
-                Text("状态：${state.phase.label}${if (state.active) " · 串流中" else ""}", color = Color(0xFF38BDF8), fontSize = 13.sp)
+                Text("状态：${state.phase.label}", color = Color(0xFF38BDF8), fontSize = 13.sp)
                 if (state.status.isNotEmpty()) Text(state.status, color = Color(0xFF94A3B8), fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("串流时直接识别 PS5 音频，手机麦克风停止采集。", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, lineHeight = 17.sp)
                 Text("建议用第二个 PS5 用户串流，主账号继续游玩；配对成功后无需再填 PIN。", color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, lineHeight = 15.sp)
                 Spacer(Modifier.height(8.dp))
+                val linked = state.phase != StreamingPhase.UNAVAILABLE
+                val busy = state.phase == StreamingPhase.AUTHENTICATING || state.phase == StreamingPhase.CONNECTING
+                val fieldsEditable = linked && !state.active && !busy
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StreamingInputField(hostText.value, { hostText.value = it }, "主机 IP", "192.168.1.x", KeyboardType.Uri)
-                    StreamingInputField(accountIdText.value, { accountIdText.value = it }, "PSN Account-ID（Base64）", "Base64 Account-ID", KeyboardType.Text)
-                    StreamingInputField(pinText.value, { pinText.value = it.filter { c -> c.isDigit() } }, "配对码 PIN（首次配对时填写）", "仅首次配对时填入，见主机屏幕", KeyboardType.Number)
+                    StreamingInputField(hostText.value, { hostText.value = it }, "主机 IP", "192.168.1.x", KeyboardType.Uri, enabled = fieldsEditable)
+                    StreamingInputField(accountIdText.value, { accountIdText.value = it }, "PSN Account-ID（Base64）", "Base64 Account-ID", KeyboardType.Text, enabled = fieldsEditable)
+                    StreamingInputField(pinText.value, { pinText.value = it.filter { c -> c.isDigit() } }, "配对码 PIN（首次配对时填写）", "仅首次配对时填入，见主机屏幕", KeyboardType.Number, enabled = fieldsEditable)
                 }
                 Spacer(Modifier.height(8.dp))
-                val busy = state.phase == StreamingPhase.AUTHENTICATING || state.phase == StreamingPhase.CONNECTING
-                Button(enabled = !busy,
-                    onClick = { if (state.active) onStopStreaming?.invoke() else onStartStreaming?.invoke(hostText.value, accountIdText.value, pinText.value) },
+                Button(enabled = linked,
+                    onClick = { if (state.active || busy) onStopStreaming?.invoke() else onStartStreaming?.invoke(hostText.value, accountIdText.value, pinText.value) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA78BFA), contentColor = Color(0xFF141821))) {
-                    Text(when { state.active -> "断开串流，恢复麦克风"; busy -> "连接中…"; else -> "开始串流" })
+                    Text(when {
+                        !linked -> "当前构建未接入 PS5 串流"
+                        state.active && !busy -> "断开串流，恢复麦克风"
+                        busy -> "取消连接（${state.phase.label}…）"
+                        else -> "开始串流"
+                    })
                 }
                 Spacer(Modifier.height(14.dp))
             }
@@ -425,10 +432,11 @@ fun SettingsSheet(
 }
 
 @Composable
-private fun StreamingInputField(value: String, onValueChange: (String) -> Unit, label: String, placeholder: String, keyboardType: KeyboardType) {
+private fun StreamingInputField(value: String, onValueChange: (String) -> Unit, label: String, placeholder: String, keyboardType: KeyboardType, enabled: Boolean = true) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         label = { Text(label, fontSize = 12.sp) },
         placeholder = { Text(placeholder, fontSize = 12.sp) },
         singleLine = true,
