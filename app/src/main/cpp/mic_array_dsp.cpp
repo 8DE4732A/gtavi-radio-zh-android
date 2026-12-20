@@ -150,14 +150,18 @@ void MicArrayDsp::reset() {
     telemetry_.physical_channels = channels_;
     telemetry_.effective_channels = 1;
     unique_active_chs_.assign(1, 0);
+    active_ch_mask_ = 0;
 }
 
 void MicArrayDsp::push_interleaved_pcm16(const int16_t* pcm, size_t frames) {
     if (!pcm || frames == 0) return;
-    constexpr size_t kChunkSamples = 1024;
+    constexpr size_t kChunkSamples = 1020; // divisible by 1, 2, 3, and 4
     float tmp[kChunkSamples];
     const float gain = static_cast<float>(mic_gain_.load(std::memory_order_relaxed)) / 32768.0f;
-    const size_t total = frames * static_cast<size_t>(channels_);
+    const size_t ch = static_cast<size_t>(channels_);
+    const size_t max_aligned = (raw_ring_.available_write() / ch) * ch;
+    const size_t total = std::min(frames * ch, max_aligned);
+    if (total == 0) return;
     size_t off = 0;
     while (off < total) {
         const size_t n = std::min(kChunkSamples, total - off);
@@ -172,12 +176,15 @@ void MicArrayDsp::push_interleaved_pcm16(const int16_t* pcm, size_t frames) {
 void MicArrayDsp::push_interleaved_float(const float* pcm, size_t frames) {
     if (!pcm || frames == 0) return;
     const float gain = static_cast<float>(mic_gain_.load(std::memory_order_relaxed));
-    const size_t total = frames * static_cast<size_t>(channels_);
+    const size_t ch = static_cast<size_t>(channels_);
+    const size_t max_aligned = (raw_ring_.available_write() / ch) * ch;
+    const size_t total = std::min(frames * ch, max_aligned);
+    if (total == 0) return;
     if (std::abs(gain - 1.0f) < 1e-4f) {
         raw_ring_.push(pcm, total);
         return;
     }
-    constexpr size_t kChunkSamples = 1024;
+    constexpr size_t kChunkSamples = 1020; // divisible by 1, 2, 3, and 4
     float tmp[kChunkSamples];
     size_t off = 0;
     while (off < total) {
@@ -235,7 +242,9 @@ void MicArrayDsp::fft_complex(
 }
 
 void MicArrayDsp::append_to_ring11k(std::vector<float>& dst, size_t& cur_len, const float* src, size_t count) {
-    if (count == 0) return;
+    if (count == 0 || src == nullptr) return;
+    if (dst.size() < kMaxWindow11k) dst.resize(kMaxWindow11k, 0.0f);
+    if (cur_len > kMaxWindow11k) cur_len = kMaxWindow11k;
     if (count >= kMaxWindow11k) {
         std::memcpy(dst.data(), src + (count - kMaxWindow11k), kMaxWindow11k * sizeof(float));
         cur_len = kMaxWindow11k;
@@ -328,13 +337,47 @@ void MicArrayDsp::update_channel_topology() {
 
 void MicArrayDsp::run_gcc_phat_and_beam(size_t frames) {
     const int ref = sticky_ref_ch_;
+    if (ref < 0 || ref >= kMaxChannels) return;
     const int companions = static_cast<int>(unique_active_chs_.size()) - 1;
     if (companions <= 0) return;
 
-    // Append channel samples to 48kHz STFT FIFOs
+    // Root-cause fix for the native crash in fifo.erase(begin, begin + consumed):
+    // The STFT loop below erases `consumed` samples from EVERY active channel's FIFO.
+    // When the active channel set changes (a channel is momentarily flagged dead/mirror
+    // and later re-added), the re-added channel's FIFO can have a stale, shorter length
+    // than the reference, causing over-reads and `consumed > fifo.size()` -> unsigned
+    // wraparound in `erase(begin, begin + consumed)` -> SIGSEGV inside memmove.
+    // Guarantee all active channels' FIFOs stay in lockstep with identical length.
+    uint32_t active_mask = 0;
+    for (int c : unique_active_chs_) {
+        if (c >= 0 && c < kMaxChannels) active_mask |= (1u << c);
+    }
+    bool fifo_resync = (active_mask != active_ch_mask_);
+    if (!fifo_resync) {
+        const size_t base_len = ch_in_fifo_[unique_active_chs_[0]].size();
+        for (int c : unique_active_chs_) {
+            if (ch_in_fifo_[c].size() != base_len) {
+                fifo_resync = true;
+                break;
+            }
+        }
+    }
+    if (fifo_resync) {
+        for (int c = 0; c < kMaxChannels; ++c) ch_in_fifo_[c].clear();
+        std::fill(coh_ola_.begin(), coh_ola_.end(), 0.0f);
+        active_ch_mask_ = active_mask;
+    }
+
+    // Append channel samples to input-rate STFT FIFOs (equal count for every active channel)
+    size_t append_n = frames;
+    for (int c : unique_active_chs_) {
+        append_n = std::min(append_n, ch_block_[c].size());
+    }
+    if (append_n == 0) return;
     for (int c : unique_active_chs_) {
         const auto& src = ch_block_[c];
-        ch_in_fifo_[c].insert(ch_in_fifo_[c].end(), src.begin(), src.begin() + frames);
+        ch_in_fifo_[c].insert(ch_in_fifo_[c].end(), src.begin(),
+                              src.begin() + static_cast<std::ptrdiff_t>(append_n));
     }
 
     const int max_tau = std::clamp(static_cast<int>(std::llround(0.00062 * input_rate_)), 6, 36);
@@ -350,7 +393,12 @@ void MicArrayDsp::run_gcc_phat_and_beam(size_t frames) {
     coh_gain.fill(0.65);
 
     size_t consumed = 0;
-    while (ch_in_fifo_[ref].size() - consumed >= static_cast<size_t>(kStftSize)) {
+    // Defensive: bound the loop by the shortest active FIFO so reads never overrun.
+    size_t fifo_avail = ch_in_fifo_[ref].size();
+    for (int c : unique_active_chs_) {
+        fifo_avail = std::min(fifo_avail, ch_in_fifo_[c].size());
+    }
+    while (fifo_avail >= consumed + static_cast<size_t>(kStftSize)) {
         // Compute reference spectrum
         double frame_energy = 0.0;
         for (int i = 0; i < kStftSize; ++i) {
@@ -518,12 +566,14 @@ void MicArrayDsp::run_gcc_phat_and_beam(size_t frames) {
     if (consumed > 0) {
         for (int c : unique_active_chs_) {
             auto& fifo = ch_in_fifo_[c];
-            fifo.erase(fifo.begin(), fifo.begin() + static_cast<ptrdiff_t>(consumed));
+            const size_t n = std::min(consumed, fifo.size());
+            fifo.erase(fifo.begin(), fifo.begin() + static_cast<ptrdiff_t>(n));
         }
     }
 
     if (!beam_block_.empty()) {
-        if (resamp_tmp_.size() < beam_block_.size()) resamp_tmp_.resize(beam_block_.size());
+        const size_t need_b = (input_rate_ < kTargetRate) ? (beam_block_.size() * 2 + 64) : (beam_block_.size() + 64);
+        if (resamp_tmp_.size() < need_b) resamp_tmp_.resize(need_b);
         const size_t nb = beam_resampler_.process(beam_block_.data(), beam_block_.size(),
                                                   resamp_tmp_.data(), resamp_tmp_.size());
         append_to_ring11k(win_beam_11k_, beam_len_, resamp_tmp_.data(), nb);
@@ -572,7 +622,8 @@ void MicArrayDsp::process_input_block(size_t frames) {
     update_channel_topology();
 
     // 2. Resample every physical channel cleanly to 11025 Hz & run GCC-PHAT beam if active multi-mic
-    if (resamp_tmp_.size() < frames + 64) resamp_tmp_.resize(frames + 64);
+    const size_t need_r = (input_rate_ < kTargetRate) ? (frames * 2 + 64) : (frames + 64);
+    if (resamp_tmp_.size() < need_r) resamp_tmp_.resize(need_r);
 
     for (int c = 0; c < channels_; ++c) {
         const size_t n_out = ch_resamplers_[c].process(ch_block_[c].data(), frames,
@@ -585,6 +636,13 @@ void MicArrayDsp::process_input_block(size_t frames) {
     if (pol == MicPolicy::AUTO_ADAPTIVE && unique_active_chs_.size() >= 2) {
         run_gcc_phat_and_beam(frames);
     } else {
+        // GCC-PHAT/beam is not running on this block: clear STFT FIFO & OLA history so
+        // multi-mic processing restarts cleanly in lockstep.
+        for (int c = 0; c < kMaxChannels; ++c) {
+            ch_in_fifo_[c].clear();
+        }
+        std::fill(coh_ola_.begin(), coh_ola_.end(), 0.0f);
+        active_ch_mask_ = 0;
         telemetry_.estimated_tau_samples = 0.0;
         telemetry_.estimated_tau_ms = 0.0;
         telemetry_.mean_coherence = 0.0;
@@ -595,12 +653,16 @@ void MicArrayDsp::process_input_block(size_t frames) {
 
 void MicArrayDsp::process_pending() {
     const size_t max_pop_samples = pop_interleaved_.size();
+    const size_t ch = static_cast<size_t>(channels_);
     while (true) {
-        // Align popped sample count to multiple of channels_
-        const size_t want = max_pop_samples - (max_pop_samples % static_cast<size_t>(channels_));
+        // Align popped sample count to whole interleaved frames.
+        const size_t avail = raw_ring_.available_read();
+        const size_t aligned_avail = avail - (avail % ch);
+        if (aligned_avail == 0) break;
+        const size_t want = std::min(max_pop_samples - (max_pop_samples % ch), aligned_avail);
         const size_t popped = raw_ring_.pop(pop_interleaved_.data(), want);
         if (popped == 0) break;
-        const size_t frames = popped / static_cast<size_t>(channels_);
+        const size_t frames = popped / ch;
         for (int c = 0; c < channels_; ++c) {
             if (ch_block_[c].size() < frames) ch_block_[c].resize(frames);
         }

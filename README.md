@@ -92,6 +92,11 @@
 
 ## 📜 更新日志 (Changelog)
 
+### v1.3.1 (`2026-12-20`) — 修复多麦阵列通道拓扑切换 SIGSEGV 闪退
+- **修复 4 麦/多麦模式下不定期崩溃问题**（感谢 [@gaojiaxiaowei](https://github.com/gaojiaxiaowei) 在 [Issue #3](https://github.com/cuicui-V5/gtavi-radio-zh-android/issues/3) 提供完整崩溃堆栈、根因分析与验证补丁）：当某通道被动态判为死麦或镜像（mirror）排除后又重新加入活跃集合时，其 STFT FIFO 长度短于参考通道，导致 `MicArrayDsp::run_gcc_phat_and_beam()` 中 `fifo.erase()` 发生无符号下溢并在 `__memmove_aarch64_nt` 处触发 `SIGSEGV`。
+- **FIFO 同步与边界防御加固**：活跃通道集合变化或 FIFO 长度不一致时清空并重置 OLA 状态重新同步；STFT 循环上界改为所有活跃通道中最短 FIFO 长度；`erase` 前钳制 `consumed <= fifo.size()`；非 GCC 分支亦清空 FIFO/OLA 历史；同时加固 `SpscRingBuffer` 读写帧对齐与 `append_to_ring11k` / `resamp_tmp_` 边界保护。
+- **回归测试与覆盖升级**：新增 `test_mic_array_topology_flip_fifo_resync()` 回归测试覆盖镜像→真实通道切换与 `SAFE_MONO` → `AUTO_ADAPTIVE` 恢复流程；与 `v1.0.0–v1.3.0` 签名一致，直接覆盖安装即可保留全部设置与已导入警用扩展包。
+
 ### v1.3.0 (`2026-12-18`) — PS5 音频串流识别接入 (`chiaki-ng` arm64)
 - **PS5 音频-only 串流识别**（合并并加固 PR #2）：手机端在 **设置 → PS5 串流（音频识别）** 填写主机 IP、PSN Account-ID（Base64）与配对码 PIN 即可直连 PS5 接收主机音频并送入本地识别引擎；配对成功后自动持久化 `registKey`/`morning`（不存储 PIN），下次留空 PIN 直接连接。
 - **音源自动切换与安全状态机**：开始串流时自动停用并 join 麦克风线程、切换 48 kHz 单声道串流参数（`-65 dB / 9 票 / 增益 1.0`）并用紫色圆点标识「PS5 串流」；支持认证/握手期随时取消、15 秒握手超时 + 5 秒断流看门狗，断线或退出自动恢复麦克风。

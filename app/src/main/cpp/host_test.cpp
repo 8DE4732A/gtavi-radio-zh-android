@@ -98,6 +98,105 @@ bool test_mic_array_mirror_and_gcc() {
     return true;
 }
 
+bool test_mic_array_topology_flip_fifo_resync() {
+    // Regression test for Issue #3 (SIGSEGV in MicArrayDsp::run_gcc_phat_and_beam):
+    // a channel excluded from the active set (HAL fake-stereo mirror) has an empty STFT
+    // FIFO. When it later joins an already-running GCC-PHAT beam, erasing `consumed`
+    // samples derived from the longer reference FIFO underflowed end-last -> memmove crash.
+    constexpr int sr = 48000;
+    constexpr int kFramesA = 1023; // < kStftSize: leaves 1023 samples, no STFT frame yet
+    constexpr int kFramesB = 1025; // join block: ref FIFO 2048 -> consumes 1536 > 1025
+
+    std::mt19937 rng(1234);
+    std::normal_distribution<float> noise(0.0f, 0.012f);
+
+    auto make_sig = [](int i) {
+        const double t = static_cast<double>(i) / sr;
+        const double env = 0.6 + 0.4 * std::sin(2.0 * kPi * 3.0 * t);
+        return static_cast<float>(env * (
+            0.16 * std::sin(2.0 * kPi * 610.0 * t + 0.4 * std::sin(2.0 * kPi * 5.0 * t)) +
+            0.11 * std::sin(2.0 * kPi * 1330.0 * t) +
+            0.08 * std::sin(2.0 * kPi * 2460.0 * t)));
+    };
+
+    gamesub::MicArrayDsp dsp(sr, 4);
+    std::vector<float> block;
+
+    // Phase A: ch0..2 active, ch3 = 0.85 * ch0 exact HAL mirror (excluded).
+    block.resize(static_cast<size_t>(kFramesA) * 4);
+    for (int i = 0; i < kFramesA; ++i) {
+        const float s0 = make_sig(i);
+        const float s1 = (i >= 5 ? make_sig(i - 5) : 0.0f) + noise(rng);
+        const float s2 = (i >= 11 ? make_sig(i - 11) : 0.0f) + noise(rng);
+        block[static_cast<size_t>(i) * 4 + 0] = s0;
+        block[static_cast<size_t>(i) * 4 + 1] = s1;
+        block[static_cast<size_t>(i) * 4 + 2] = s2;
+        block[static_cast<size_t>(i) * 4 + 3] = 0.85f * s0;
+    }
+    dsp.push_interleaved_float(block.data(), kFramesA);
+    dsp.process_pending();
+    const auto tel_a = dsp.telemetry();
+    if (!check(tel_a.effective_channels == 3 && (tel_a.mirror_channel_mask & 0x8u) != 0,
+               "MicArrayDsp excludes ch3 HAL mirror while ch0..2 stay active")) {
+        std::cerr << "  eff=" << tel_a.effective_channels << " mirror=" << tel_a.mirror_channel_mask
+                  << " dead=" << tel_a.dead_channel_mask << "\n";
+        return false;
+    }
+
+    // Phase B: ch3 becomes a real delayed mic and joins the active set.
+    block.resize(static_cast<size_t>(kFramesB) * 4);
+    for (int i = 0; i < kFramesB; ++i) {
+        const int g = kFramesA + i;
+        block[static_cast<size_t>(i) * 4 + 0] = make_sig(g);
+        block[static_cast<size_t>(i) * 4 + 1] = make_sig(g - 5) + noise(rng);
+        block[static_cast<size_t>(i) * 4 + 2] = make_sig(g - 11) + noise(rng);
+        block[static_cast<size_t>(i) * 4 + 3] = make_sig(g - 17) + noise(rng);
+    }
+    dsp.push_interleaved_float(block.data(), kFramesB);
+    dsp.process_pending();
+
+    // Feed 6 follow-up regular blocks and verify 4 active channels & healthy beam views.
+    int g = kFramesA + kFramesB;
+    auto feed_real_block = [&](int frames) {
+        block.resize(static_cast<size_t>(frames) * 4);
+        for (int i = 0; i < frames; ++i, ++g) {
+            block[static_cast<size_t>(i) * 4 + 0] = make_sig(g);
+            block[static_cast<size_t>(i) * 4 + 1] = make_sig(g - 5) + noise(rng);
+            block[static_cast<size_t>(i) * 4 + 2] = make_sig(g - 11) + noise(rng);
+            block[static_cast<size_t>(i) * 4 + 3] = make_sig(g - 17) + noise(rng);
+        }
+        dsp.push_interleaved_float(block.data(), static_cast<size_t>(frames));
+        dsp.process_pending();
+    };
+    for (int b = 0; b < 6; ++b) {
+        feed_real_block(1024);
+    }
+    const auto tel_b = dsp.telemetry();
+    std::vector<gamesub::AudioView> views;
+    dsp.snapshot_views(25909, views);
+    if (!check(tel_b.effective_channels == 4 && views.size() >= 4,
+               "MicArrayDsp survives mirror->real topology change and keeps 4 active channels")) {
+        std::cerr << "  eff=" << tel_b.effective_channels << " mirror=" << tel_b.mirror_channel_mask
+                  << " views=" << views.size() << "\n";
+        return false;
+    }
+
+    // Phase C: toggle SAFE_MONO for 1 block (exercises else-branch FIFO/OLA clear) then resume AUTO_ADAPTIVE.
+    dsp.set_policy(gamesub::MicPolicy::SAFE_MONO);
+    feed_real_block(1024);
+    dsp.set_policy(gamesub::MicPolicy::AUTO_ADAPTIVE);
+    feed_real_block(1024);
+    feed_real_block(1024);
+    const auto tel_c = dsp.telemetry();
+    dsp.snapshot_views(25909, views);
+    if (!check(tel_c.effective_channels == 4 && views.size() >= 4,
+               "MicArrayDsp resumes cleanly after SAFE_MONO -> AUTO_ADAPTIVE transition")) {
+        std::cerr << "  eff=" << tel_c.effective_channels << " views=" << views.size() << "\n";
+        return false;
+    }
+    return true;
+}
+
 bool test_80hz_hpf_pre_agc_mcra() {
     // Feed 35 Hz massive thump + quiet 900 Hz tone into 48 kHz DSP
     gamesub::MicArrayDsp dsp(48000, 1);
@@ -294,6 +393,7 @@ int main(int argc, char** argv) {
     if (mode == "bench_suite") {
         bool ok = true;
         ok &= test_mic_array_mirror_and_gcc();
+        ok &= test_mic_array_topology_flip_fifo_resync();
         ok &= test_80hz_hpf_pre_agc_mcra();
         ok &= test_band_envelope_ncc();
         ok &= test_tracker_relocation_bugfix();

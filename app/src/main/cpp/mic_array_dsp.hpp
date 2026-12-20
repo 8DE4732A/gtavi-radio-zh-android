@@ -153,6 +153,8 @@ private:
     // Telemetry + active channel topology
     MicArrayTelemetry telemetry_{};
     std::vector<int> unique_active_chs_;
+    // Bitmask of unique_active_chs_ for which ch_in_fifo_ currently holds lockstep data.
+    uint32_t active_ch_mask_ = 0;
 
     // Pre-allocated scratch for process_pending()
     std::vector<float> pop_interleaved_;
