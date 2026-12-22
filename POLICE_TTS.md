@@ -53,7 +53,7 @@ curl --fail --silent --show-error \
 gradle -PassetlessMvp=true testPhoneDebugUnitTest assemblePhoneDebug --no-daemon
 ```
 
-产物为 `app/build/outputs/apk/phone/debug/app-phone-debug.apk`。CI 中的 `Build Police TTS APK (no game packs)` 会自动运行构建及测试，并检查 APK 不含游戏资源；可查看 Actions 日志。若需要 PS5，使用原项目 Chiaki 依赖构建脚本并传入 `-PGAMESUB_HAS_CHIAKI=true`。该功能仅 arm64 可用。在本地执行完整构建时，可按原项目流程提供自己合法获取的基础资源包，而不使用 `assetlessMvp`。
+产物为 `app/build/outputs/apk/phone/debug/app-phone-debug.apk`。CI 中的 `Build Police TTS APK (no game packs)` 会自动运行构建及测试，并检查 APK 不含游戏资源；可查看 Actions 日志。CI 不自动上传 APK，避免公开再分发许可尚未明确的二进制；个人测试可在本地构建。若需要 PS5，使用原项目 Chiaki 依赖构建脚本并传入 `-PGAMESUB_HAS_CHIAKI=true`。该功能仅 arm64 可用。在本次本地 PS5 构建中使用的 Chiaki 对应源码为 [75b46121e5dc667fad7de253c823a439a94b1316](https://github.com/chiaki-ng/chiaki-ng/tree/75b46121e5dc667fad7de253c823a439a94b1316)（含其 Git 子模块）；完整构建脚本位于本仓库的 `scripts/`。在本地执行完整构建时，可按原项目流程提供自己合法获取的基础资源包，而不使用 `assetlessMvp`。
 
 建议真机验收：试听测试；开启警用识别后验证非 police 不播放、重复警用字幕不重播、过期消息丢弃；修改语速和音量；关闭播报；切换麦克风和 PS5；熄屏后测试并从通知停止。使用合法获取的游戏与资源包。另测试中继断网及无离线中文声音时字幕仍正常显示。
 
