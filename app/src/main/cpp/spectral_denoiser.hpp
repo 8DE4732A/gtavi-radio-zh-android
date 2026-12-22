@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <vector>
+#include <cstdint>
 
 namespace gamesub {
 

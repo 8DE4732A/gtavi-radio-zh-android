@@ -74,6 +74,7 @@ class RecognitionController(
     private val captureInput: CaptureStreamInput? = null,
     private val broadcastCoastSeconds: Double = 12.0
 ) {
+    private val policeSpeech = com.gtaviradio.subtitles.tts.PoliceSpeechPlayer(context.applicationContext)
     private val engine = NativeEngine()
     private val captureManager = AudioCaptureManager(context.applicationContext)
     private val _uiState = MutableStateFlow(SubtitleUiState())
@@ -276,6 +277,7 @@ class RecognitionController(
     }
 
     fun updateSettings(settings: SubtitleSettings) {
+        policeSpeech.update(settings)
         captureManager.setPolicy(settings.micPolicy)
         sessionLock.write {
             currentSettings = settings
@@ -300,6 +302,8 @@ class RecognitionController(
             }
         }
     }
+
+    fun previewPoliceSpeech() = policeSpeech.preview()
 
     fun resetAudioProbeCache() {
         captureManager.clearProbeCacheAndRestart()
@@ -588,6 +592,9 @@ class RecognitionController(
             val cues = repo.getTrackCues(trackN)
             val activeIdx = repo.findActiveCueIndex(cues, interpPos)
             val cue = if (activeIdx >= 0 && interpPos < cues[activeIdx].endSec) cues[activeIdx] else null
+            if (currentPackId == "police" && cue != null && cue.zhText.isNotBlank()) {
+                policeSpeech.offer(currentPackId, cue.zhText, nowMs)
+            }
             val hasText = cue != null && (cue.zhText.isNotBlank() || cue.srcText.isNotBlank())
             val station = when {
                 track == null -> ""
@@ -1018,6 +1025,7 @@ class RecognitionController(
 
     @Synchronized
     fun release() {
+        policeSpeech.release()
         val safeToClose = stopInternal()
         // stop 已在 latch 后完成断开与会话清理；此处不再中断 executor，避免 teardown 半途而废。
         StreamingClient.setCallbacks(null)

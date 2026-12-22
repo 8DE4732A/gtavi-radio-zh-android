@@ -39,6 +39,12 @@ class ResourcePackManager(private val context: Context) {
             val manifestTarget = File(targetDir, "manifest.json")
 
             val assetPrefix = "packs/$packId"
+            // Source-only APKs omit game-derived assets. Keep already installed packs
+            // and allow the existing external police import without bundled packs.
+            if (!assetExists("$assetPrefix/manifest.json")) {
+                loadPack(targetDir)?.let { result.add(it) }
+                continue
+            }
             val assetManifestText = context.assets.open("$assetPrefix/manifest.json").bufferedReader().use { it.readText() }
             val assetEdition = JSONObject(assetManifestText).optString("edition", "")
             val convTarget = File(targetDir, "conversations.bin")

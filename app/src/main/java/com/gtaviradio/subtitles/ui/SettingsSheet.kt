@@ -54,6 +54,7 @@ import com.gtaviradio.subtitles.data.SensitivityLevel
 import com.gtaviradio.subtitles.data.SubtitleSettings
 import com.gtaviradio.subtitles.audio.StreamingUiState
 import com.gtaviradio.subtitles.streaming.StreamingPhase
+import com.gtaviradio.subtitles.tts.policeVoices
 import kotlin.math.roundToInt
 
 private val PRESET_COLORS = listOf(
@@ -76,6 +77,9 @@ fun SettingsSheet(
     settings: SubtitleSettings,
     packs: List<ResourcePackInfo>,
     policeImportState: PoliceImportState,
+    baseImportBusy: Boolean,
+    baseImportError: String?,
+    onImportBaseZip: () -> Unit,
     hardwareBadge: String = "",
     onImportPoliceZip: () -> Unit,
     onRemovePolicePack: () -> Unit,
@@ -83,6 +87,7 @@ fun SettingsSheet(
     onOpenLanOutput: () -> Unit,
     onUpdate: ((SubtitleSettings) -> SubtitleSettings) -> Unit,
     onDismiss: () -> Unit,
+    onPreviewPoliceSpeech: () -> Unit,
     streamingState: StreamingUiState? = null,
     onStartStreaming: ((String, String, String) -> Unit)? = null,
     onStopStreaming: (() -> Unit)? = null
@@ -128,6 +133,48 @@ fun SettingsSheet(
             Spacer(Modifier.height(12.dp))
 
             // Font size
+            SectionLabel("警用电台 · 中文语音")
+            ToggleRow("语音播报（仅警用）", settings.policeSpeechEnabled) { enabled ->
+                onUpdate { it.copy(policeSpeechEnabled = enabled) }
+            }
+            if (settings.policeSpeechEnabled) {
+                Text("仅将当前警用中文字幕发送至你配置的 HTTPS Edge TTS 中继。不上传录音。未配置或网络失败时尝试使用设备已安装的离线中文 TTS。开启后可后台监听。", color = Color.White)
+                val relayDraft = remember(settings.policeSpeechEndpoint) { mutableStateOf(settings.policeSpeechEndpoint) }
+                val endpoint = relayDraft.value.trim()
+                val endpointValid = endpoint.isEmpty() || runCatching {
+                    val parsed = java.net.URI(endpoint)
+                    parsed.scheme == "https" && !parsed.host.isNullOrBlank() &&
+                        parsed.userInfo == null && parsed.fragment == null
+                }.getOrDefault(false)
+                OutlinedTextField(
+                    value = relayDraft.value,
+                    onValueChange = { relayDraft.value = it },
+                    isError = !endpointValid,
+                    label = { Text("HTTPS 中继地址（含 /speak）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                )
+                OutlinedButton(
+                    enabled = endpointValid && endpoint != settings.policeSpeechEndpoint,
+                    onClick = { onUpdate { it.copy(policeSpeechEndpoint = endpoint) } }
+                ) { Text("保存中继地址") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    policeVoices.forEach { (voice, label) ->
+                        FilterChip(selected = settings.policeSpeechVoice == voice,
+                            onClick = { onUpdate { it.copy(policeSpeechVoice = voice) } },
+                            label = { Text(label) })
+                    }
+                }
+                SliderRow("语速", "${settings.policeSpeechRate.roundToInt()}%", settings.policeSpeechRate, -40f..60f) { value ->
+                    onUpdate { it.copy(policeSpeechRate = value) }
+                }
+                SliderRow("音量", "${(settings.policeSpeechVolume * 100).roundToInt()}%", settings.policeSpeechVolume, 0f..1f) { value ->
+                    onUpdate { it.copy(policeSpeechVolume = value) }
+                }
+                OutlinedButton(onClick = onPreviewPoliceSpeech) { Text("试听（测试语句）") }
+            }
+
             SliderRow(
                 label = "字体大小",
                 valueText = "${settings.fontSizeSp.roundToInt()} sp",
@@ -320,6 +367,14 @@ fun SettingsSheet(
             }
 
             Spacer(Modifier.height(12.dp))
+            if (listOf("radio", "music", "npc").any { id -> packs.none { it.id == id } }) {
+                SectionLabel("基础资源包")
+                Text("此版本不附带游戏资源。可导入你已合法取得的 base_packs.zip。", color = Color.White)
+                baseImportError?.let { Text("导入失败：$it", color = Color(0xFFFF8A80)) }
+                OutlinedButton(onClick = onImportBaseZip, enabled = !baseImportBusy) {
+                    Text(if (baseImportBusy) "正在导入…" else "选择 base_packs.zip")
+                }
+            }
             SectionLabel("外部扩展包 · 警用电台 (Police)")
             val policeInstalled = packs.any { it.id == "police" }
             Column(

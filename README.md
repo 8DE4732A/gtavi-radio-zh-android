@@ -16,6 +16,10 @@
 
 ---
 
+## 本分支：警用无线电中文语音增强
+
+查看 [MVP 安装、语音引擎、使用与构建说明](POLICE_TTS.md)。
+
 ## 💡 项目缘起与特别致谢 (Credits & Acknowledgements)
 
 > **本项目的所有核心字幕数据库、声学指纹库与识别算法灵感均源自原作者 [liusihang](https://github.com/liusihang) 的开源项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)（GameSub 插件）与 [Veyra](https://github.com/liusihang/Veyra-LocalizationPlus)！**

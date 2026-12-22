@@ -53,6 +53,11 @@ data class SubtitleSettings(
     val policeMinHoldSec: Float = 4.0f,
     val enableTypeColors: Boolean = true,
     val lanSubtitleAddress: String? = null,
+    val policeSpeechEnabled: Boolean = false,
+    val policeSpeechVoice: String = "zh-CN-XiaoxiaoNeural",
+    val policeSpeechRate: Float = 0f,
+    val policeSpeechVolume: Float = 0.85f,
+    val policeSpeechEndpoint: String = "",
     val lanWebServerEnabled: Boolean = false
 )
 
@@ -78,6 +83,11 @@ class SettingsRepository(private val context: Context) {
         val POLICE_MIN_HOLD_SEC = floatPreferencesKey("police_min_hold_sec")
         val ENABLE_TYPE_COLORS = booleanPreferencesKey("enable_type_colors")
         val LAN_SUBTITLE_ADDRESS = stringPreferencesKey("lan_subtitle_address")
+        val POLICE_SPEECH_ENABLED = booleanPreferencesKey("police_speech_enabled")
+        val POLICE_SPEECH_VOICE = stringPreferencesKey("police_speech_voice")
+        val POLICE_SPEECH_RATE = floatPreferencesKey("police_speech_rate")
+        val POLICE_SPEECH_VOLUME = floatPreferencesKey("police_speech_volume")
+        val POLICE_SPEECH_ENDPOINT = stringPreferencesKey("police_speech_endpoint")
         val LAN_WEB_SERVER_ENABLED = booleanPreferencesKey("lan_web_server_enabled")
     }
 
@@ -111,6 +121,11 @@ class SettingsRepository(private val context: Context) {
             policeMinHoldSec = p[Keys.POLICE_MIN_HOLD_SEC] ?: 4.0f,
             enableTypeColors = p[Keys.ENABLE_TYPE_COLORS] ?: true,
             lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS],
+            policeSpeechEnabled = p[Keys.POLICE_SPEECH_ENABLED] ?: false,
+            policeSpeechVoice = p[Keys.POLICE_SPEECH_VOICE] ?: "zh-CN-XiaoxiaoNeural",
+            policeSpeechRate = p[Keys.POLICE_SPEECH_RATE] ?: 0f,
+            policeSpeechVolume = p[Keys.POLICE_SPEECH_VOLUME] ?: 0.85f,
+            policeSpeechEndpoint = p[Keys.POLICE_SPEECH_ENDPOINT] ?: "",
             lanWebServerEnabled = p[Keys.LAN_WEB_SERVER_ENABLED] ?: false
         )
     }
@@ -144,6 +159,11 @@ class SettingsRepository(private val context: Context) {
                 policeMinHoldSec = p[Keys.POLICE_MIN_HOLD_SEC] ?: 4.0f,
                 enableTypeColors = p[Keys.ENABLE_TYPE_COLORS] ?: true,
                 lanSubtitleAddress = p[Keys.LAN_SUBTITLE_ADDRESS],
+                policeSpeechEnabled = p[Keys.POLICE_SPEECH_ENABLED] ?: false,
+                policeSpeechVoice = p[Keys.POLICE_SPEECH_VOICE] ?: "zh-CN-XiaoxiaoNeural",
+                policeSpeechRate = p[Keys.POLICE_SPEECH_RATE] ?: 0f,
+                policeSpeechVolume = p[Keys.POLICE_SPEECH_VOLUME] ?: 0.85f,
+                policeSpeechEndpoint = p[Keys.POLICE_SPEECH_ENDPOINT] ?: "",
                 lanWebServerEnabled = p[Keys.LAN_WEB_SERVER_ENABLED] ?: false
             )
             val next = transform(current)
@@ -169,6 +189,11 @@ class SettingsRepository(private val context: Context) {
             val lanAddress = next.lanSubtitleAddress
             if (lanAddress == null) p.remove(Keys.LAN_SUBTITLE_ADDRESS)
             else p[Keys.LAN_SUBTITLE_ADDRESS] = lanAddress
+            p[Keys.POLICE_SPEECH_ENABLED] = next.policeSpeechEnabled
+            p[Keys.POLICE_SPEECH_VOICE] = next.policeSpeechVoice
+            p[Keys.POLICE_SPEECH_RATE] = next.policeSpeechRate
+            p[Keys.POLICE_SPEECH_VOLUME] = next.policeSpeechVolume
+            p[Keys.POLICE_SPEECH_ENDPOINT] = next.policeSpeechEndpoint
             p[Keys.LAN_WEB_SERVER_ENABLED] = next.lanWebServerEnabled
         }
     }

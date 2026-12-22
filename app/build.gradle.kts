@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val assetlessMvp = providers.gradleProperty("assetlessMvp").map { it == "true" }.orElse(false)
+
 android {
     namespace = "com.gtaviradio.subtitles"
     compileSdk = 34
@@ -36,7 +38,10 @@ android {
 
     flavorDimensions += "device"
     productFlavors {
-        create("phone") { dimension = "device" }
+        create("phone") {
+            dimension = "device"
+            if (assetlessMvp.get()) applicationIdSuffix = ".policetts"
+        }
         create("tv") {
             dimension = "device"
             applicationIdSuffix = ".tv"
@@ -96,6 +101,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2024.02.01")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.12.0")
@@ -143,6 +149,11 @@ val checkExternalPacks by tasks.registering {
     }
 }
 
-tasks.named("preBuild") {
-    dependsOn(checkExternalPacks)
+if (assetlessMvp.get()) {
+    // A distributable build must never pick up local game-derived packs by accident.
+    android.sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
+} else {
+    tasks.named("preBuild") {
+        dependsOn(checkExternalPacks)
+    }
 }

@@ -1,0 +1,70 @@
+name: Build Police TTS APK (no game packs)
+
+on:
+  push:
+    branches: [feature/police-tts]
+  workflow_dispatch:
+    inputs:
+      include_ps5:
+        description: Build with the optional arm64 PS5 audio dependency (build verification only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      INCLUDE_PS5: ${{ (inputs.include_ps5 || vars.BUILD_PS5 == 'true') && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.5"
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          # Preserve sdkmanager's status, not the expected SIGPIPE from yes.
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0' 'ndk;28.2.13676358' 'cmake;3.31.6'
+      - name: Build optional arm64 PS5 dependency using upstream scripts
+        if: env.INCLUDE_PS5 == 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config protobuf-compiler python3-venv perl build-essential curl
+          python3 -m venv .build-logs/chiaki-venv
+          .build-logs/chiaki-venv/bin/pip install protobuf grpcio-tools
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          bash scripts/fetch_chiaki.sh
+          bash scripts/build_android_deps.sh
+      - name: Recognition engine regression suite (synthetic audio)
+        shell: bash
+        run: |
+          cmake -S app/src/main/cpp -B "$RUNNER_TEMP/host-engine" -DGAMESUB_BUILD_HOST_TEST=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/host-engine" --parallel 2
+          "$RUNNER_TEMP/host-engine/test_engine" bench_suite
+      - name: Unit tests and debug APK
+        shell: bash
+        run: |
+          gradle --no-daemon -PassetlessMvp=true "-PGAMESUB_HAS_CHIAKI=$INCLUDE_PS5" testPhoneDebugUnitTest assemblePhoneDebug
+          apk=app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          unzip -Z1 "$apk" > /tmp/police-tts-apk-entries.txt
+          if grep -q '^assets/packs/' /tmp/police-tts-apk-entries.txt; then
+            echo "Unexpected game resources in APK" >&2
+            exit 1
+          fi
+          sha256sum "$apk"
+          # No APK upload until Android code and optional linked dependency distribution rights are settled.

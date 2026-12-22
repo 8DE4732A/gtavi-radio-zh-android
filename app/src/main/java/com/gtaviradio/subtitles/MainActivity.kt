@@ -1,7 +1,10 @@
 package com.gtaviradio.subtitles
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -24,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.gtaviradio.subtitles.audio.DebugDiagnostics
 import com.gtaviradio.subtitles.audio.RecognitionController
+import com.gtaviradio.subtitles.data.BasePackImporter
 import com.gtaviradio.subtitles.data.PolicePackImporter
 import com.gtaviradio.subtitles.data.ResourcePackInfo
 import com.gtaviradio.subtitles.data.ResourcePackManager
@@ -36,6 +40,8 @@ import com.gtaviradio.subtitles.ui.LanSubtitleDialog
 import com.gtaviradio.subtitles.ui.PoliceImportState
 import com.gtaviradio.subtitles.ui.SettingsSheet
 import com.gtaviradio.subtitles.ui.SubtitleScreen
+import com.gtaviradio.subtitles.tts.PhoneRecognitionSession
+import com.gtaviradio.subtitles.tts.PoliceListeningService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,8 +57,9 @@ class MainActivity : ComponentActivity() {
         DebugDiagnostics.installCrashHandler(filesDir)
         DebugDiagnostics.loadPriorCrashIfPresent(filesDir)
 
-        controller = RecognitionController(applicationContext)
+        controller = PhoneRecognitionSession.attachActivity(applicationContext)
         val packManager = ResourcePackManager(applicationContext)
+        val baseImporter = BasePackImporter(applicationContext)
         val policeImporter = PolicePackImporter(applicationContext)
         val settingsRepo = SettingsRepository(applicationContext)
         val lanSender = LanSubtitleSender()
@@ -72,6 +79,26 @@ class MainActivity : ComponentActivity() {
             var showDebugPanel by remember { mutableStateOf(false) }
             var showLanOutput by remember { mutableStateOf(false) }
             var policeImportState by remember { mutableStateOf<PoliceImportState>(PoliceImportState.Idle) }
+
+            var baseImportBusy by remember { mutableStateOf(false) }
+            var baseImportError by remember { mutableStateOf<String?>(null) }
+            val basePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null && !baseImportBusy) {
+                    baseImportBusy = true
+                    baseImportError = null
+                    scope.launch {
+                        try {
+                            val result = baseImporter.importFromZip(uri)
+                            baseImportError = result.exceptionOrNull()?.message
+                            if (result.isSuccess) packs = withContext(Dispatchers.IO) {
+                                packManager.listInstalledPacks()
+                            }
+                        } finally {
+                            baseImportBusy = false
+                        }
+                    }
+                }
+            }
 
             val zipPickerLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
@@ -107,6 +134,36 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
                 hasMicPermission = granted
+            }
+
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+
+            LaunchedEffect(settings.policeSpeechEnabled) {
+                if (settings.policeSpeechEnabled) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+            val policePackReady = packs.any { it.id == "police" }
+            LaunchedEffect(loadedSettings?.policeSpeechEnabled, loadedSettings?.enablePolice, hasMicPermission, policePackReady) {
+                val config = loadedSettings ?: return@LaunchedEffect
+                val service = Intent(this@MainActivity, PoliceListeningService::class.java)
+                if (!config.policeSpeechEnabled || !config.enablePolice || !hasMicPermission || !policePackReady) {
+                    stopService(service)
+                } else {
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        try {
+                            ContextCompat.startForegroundService(this@MainActivity, service)
+                        } catch (e: IllegalStateException) {
+                            Log.w("PoliceSpeech", "Background service not started", e)
+                        } catch (e: SecurityException) {
+                            Log.w("PoliceSpeech", "Background service unavailable", e)
+                        }
+                    }
+                }
             }
 
             LaunchedEffect(loadedSettings) {
@@ -161,7 +218,6 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     controller.loadPacks(enabled)
                 }
-                controller.updateSettings(activeSettings)
                 if (hasMicPermission && enabled.isNotEmpty()) {
                     controller.start()
                 }
@@ -176,7 +232,7 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(Unit) {
                 onDispose {
                     lanWebServer.stop()
-                    controller.release()
+                    PhoneRecognitionSession.detachActivity()
                 }
             }
 
@@ -195,6 +251,9 @@ class MainActivity : ComponentActivity() {
                     settings = settings,
                     packs = packs,
                     policeImportState = policeImportState,
+                    baseImportBusy = baseImportBusy,
+                    baseImportError = baseImportError,
+                    onImportBaseZip = { basePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
                     hardwareBadge = uiState.hardwareSummaryBadge,
                     onImportPoliceZip = {
                         zipPickerLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
@@ -215,9 +274,16 @@ class MainActivity : ComponentActivity() {
                         showLanOutput = true
                     },
                     onUpdate = { transform ->
+                        val enablingSpeech = !settings.policeSpeechEnabled && transform(settings).policeSpeechEnabled
+                        if (enablingSpeech && Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                         scope.launch { settingsRepo.update(transform) }
                     },
                     onDismiss = { showSettings = false },
+                    onPreviewPoliceSpeech = controller::previewPoliceSpeech,
                     streamingState = streamingState,
                     onStartStreaming = { host, accountId, pin ->
                         controller.startStreaming(host, accountId, pin)
