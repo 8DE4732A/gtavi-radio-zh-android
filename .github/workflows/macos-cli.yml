@@ -21,7 +21,7 @@ jobs:
           command -v ffmpeg || brew install ffmpeg
       - name: Build
         run: |
-          cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
           cmake --build macos/build --parallel 3
           file macos/build/gtavi_pcm_engine
           lipo -archs macos/build/gtavi_pcm_engine | grep -x arm64
@@ -29,6 +29,35 @@ jobs:
         run: |
           ctest --test-dir macos/build --output-on-failure
           python3 macos/gtavi_cli.py --help
+      - name: Package standalone CLI (no game resources)
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/gtavi-cli-arm64"
+          mkdir -p "$stage/build"
+          install -m 755 macos/build/gtavi_pcm_engine "$stage/build/gtavi_pcm_engine"
+          install -m 644 macos/gtavi_cli.py "$stage/gtavi_cli.py"
+          install -m 644 macos/README.md "$stage/README.md"
+          install -m 755 macos/gtavi "$stage/gtavi"
+          "$stage/gtavi" --help
+          file "$stage/build/gtavi_pcm_engine"
+          lipo -archs "$stage/build/gtavi_pcm_engine" | grep -x arm64
+          otool -L "$stage/build/gtavi_pcm_engine"
+          if otool -L "$stage/build/gtavi_pcm_engine" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)'; then
+            echo "Unexpected non-system runtime dependency" >&2
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP" && tar -czf gtavi-cli-macos-arm64.tar.gz gtavi-cli-arm64 && shasum -a 256 gtavi-cli-macos-arm64.tar.gz > gtavi-cli-macos-arm64.tar.gz.sha256)
+          tar -tzf "$RUNNER_TEMP/gtavi-cli-macos-arm64.tar.gz"
+      - name: Upload CLI package
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtavi-cli-macos-arm64
+          path: |
+            ${{ runner.temp }}/gtavi-cli-macos-arm64.tar.gz
+            ${{ runner.temp }}/gtavi-cli-macos-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
   linux-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 10

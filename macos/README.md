@@ -2,6 +2,24 @@
 
 无需 Android 模拟器、无需 GUI。在 Mac 终端运行原 C++20 指纹引擎，仅识别警用电台（police），查询自备警用资源包中的中英字幕，并异步播放中文语音。默认离线，读音频不上传。不含游戏资源。
 
+## 0. 免编译下载（Apple Silicon）
+
+在 [macOS police CLI Actions](https://github.com/8DE4732A/gtavi-radio-zh-android/actions/workflows/macos-cli.yml) 中选择最新成功的 feature/macos-cli 运行，登录 GitHub 后从 **Artifacts** 下载 `gtavi-cli-macos-arm64`。解开 ZIP 后，运行：
+
+```bash
+cd ~/Downloads/gtavi-cli-macos-arm64
+shasum -a 256 -c gtavi-cli-macos-arm64.tar.gz.sha256
+tar -xzf gtavi-cli-macos-arm64.tar.gz
+cd gtavi-cli-arm64
+./gtavi --preview
+./gtavi --list-devices
+./gtavi --pack ~/Downloads/police
+```
+
+按实际下载位置调整路径。无需安装 CMake 或编译 C++，仅需 Python 3.10+（`python3 --version`）、FFmpeg（设备/音频文件输入时）和已安装的中文系统语音。缺少运行依赖时，使用 `brew install python ffmpeg`。程序未进行 Apple Developer ID 签名或公证，建议仅从自己的仓库 Actions 下载，并核对 SHA256。下载包只含原生 CLI、Python 入口、启动脚本及说明，不含任何游戏资源或串流客户端。Actions 产物保留 7 天；过期可在分支上重新运行构建。仓库是公开的，因此其他有权限访问 Actions 的 GitHub 用户也可能下载临时产物；没有发布 GitHub Release。
+
+后续章节以源码目录中的 `python3 macos/gtavi_cli.py` 为例；下载版将此前缀换成 `./gtavi` 即可。
+
 ## 1. 安装和编译（Apple Silicon / Intel Mac）
 
 需要 macOS、Xcode Command Line Tools、CMake 3.22+、Python 3.10+、FFmpeg（用于音频设备和文件输入；纯 PCM 管道不需要 FFmpeg）。在 Apple Silicon Mac 上默认编译原生 ARM64，无需 Rosetta。
@@ -123,5 +141,5 @@ ffmpeg -hide_banner -loglevel warning -re -i /path/to/recording.wav -vn -ac 1 -a
 
 - 原生代码与 Android 共用；仅添加了一个标准头文件兼容修复和独立 CLI 入口。
 - `ctest` 运行上游 C++ 回归套件及 Python 测试，包括从自行生成的诊断波形建立完整指纹、WVT1 和 SQLite 夹具，再通过真实 PCM CLI 匹配并输出中文警情。不含任何游戏内容。
-- Linux/macOS ARM64 GitHub Actions 编译测试。CI 不下载资源、不访问 Edge TTS，也不公开发布二进制。遵守原项目及依赖的许可证；实际游戏资源请遵守其原有授权。
+- Linux/macOS ARM64 GitHub Actions 编译测试。CI 不下载资源、不访问 Edge TTS；仅保留临时、无游戏资源的 macOS CLI 构建产物，不发布 Release。遵守原项目及依赖的许可证；实际游戏资源请遵守其原有授权。
 - 实际 Mac 音频硬件、中文音色、真实游戏资源识别、Xbox/PS5 串流尚需使用设备验证。
