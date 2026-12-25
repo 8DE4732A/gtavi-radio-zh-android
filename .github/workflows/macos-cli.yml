@@ -1,0 +1,43 @@
+name: macOS police CLI
+on:
+  push:
+    branches: ['feature/macos-cli']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment
+        run: |
+          test "$(uname -m)" = arm64
+          cmake --version
+          python3 --version
+          command -v ffmpeg || brew install ffmpeg
+      - name: Build
+        run: |
+          cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build macos/build --parallel 3
+          file macos/build/gtavi_pcm_engine
+          lipo -archs macos/build/gtavi_pcm_engine | grep -x arm64
+      - name: Test (no GTA resources or network TTS)
+        run: |
+          ctest --test-dir macos/build --output-on-failure
+          python3 macos/gtavi_cli.py --help
+  linux-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev ffmpeg
+      - name: Build and test
+        run: |
+          cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build macos/build --parallel 3
+          ctest --test-dir macos/build --output-on-failure
